@@ -13,6 +13,7 @@ import {
   ShieldCheck,
   Eye,
   Clock,
+  Download,
 } from 'lucide-react';
 import { formatISTClock } from '../utils/ist.js';
 import { BrandLogo, BrandMark } from './BrandLogo.jsx';
@@ -37,11 +38,35 @@ export function Layout({
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [istClock, setIstClock] = useState(() => formatISTClock());
+  const [installPrompt, setInstallPrompt] = useState(null);
 
   useEffect(() => {
     const timer = setInterval(() => setIstClock(formatISTClock()), 30000);
     return () => clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    const handlePrompt = (e) => {
+      e.preventDefault();
+      setInstallPrompt(e);
+    };
+    const handleInstalled = () => setInstallPrompt(null);
+    window.addEventListener('beforeinstallprompt', handlePrompt);
+    window.addEventListener('appinstalled', handleInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', handlePrompt);
+      window.removeEventListener('appinstalled', handleInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const { outcome } = await installPrompt.userChoice;
+    if (outcome === 'accepted') {
+      setInstallPrompt(null);
+    }
+  };
 
   const isAdmin = user?.role === 'ADMIN';
   const currentTitle =
@@ -183,6 +208,17 @@ export function Layout({
             </div>
 
             <div className="flex items-center gap-3">
+              {installPrompt && (
+                <button
+                  onClick={handleInstallApp}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#013220]/25 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-[#013220] hover:bg-emerald-100 transition-colors cursor-pointer"
+                  title="Install as standalone desktop/mobile Web App"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Install App</span>
+                </button>
+              )}
+
               <div className="hidden md:flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 tabular-nums">
                 <Clock className="h-3.5 w-3.5 text-[#065236]" />
                 <span>{istClock} IST</span>
