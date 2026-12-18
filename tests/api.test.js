@@ -245,6 +245,67 @@ test('VAIKUNTHAN PVT LTD Attendance Register — full business rules & API verif
     assert.equal(audit.data.logs.length, 2);
     assert.equal(audit.data.logs[0].old_status, 'Present');
     assert.equal(audit.data.logs[0].new_status, 'Half Day');
+
+    // Unmark attendance individually and verify audit log + daily state
+    const unmark1 = await apiReq(srv.baseUrl, '/api/attendance/mark', {
+      method: 'PUT',
+      token: adminToken,
+      body: {
+        employee_id: empIds[0],
+        attendance_date: '2026-12-18',
+        status: 'Unmarked',
+        reason: 'Correction clear',
+      },
+    });
+    assert.equal(unmark1.status, 200);
+    assert.equal(unmark1.data.record.status, 'Unmarked');
+
+    const dailyAfterUnmark = await apiReq(
+      srv.baseUrl,
+      '/api/attendance/daily?date=2026-12-18',
+      { token: adminToken }
+    );
+    const unmarkedRow = dailyAfterUnmark.data.rows.find(
+      (r) => r.employee_id === empIds[0]
+    );
+    assert.equal(unmarkedRow.status, 'Unmarked');
+    assert.equal(unmarkedRow.is_marked, false);
+
+    // Bulk unmark
+    const bulkUnmark = await apiReq(srv.baseUrl, '/api/attendance/bulk', {
+      method: 'POST',
+      token: adminToken,
+      body: {
+        employee_ids: [empIds[1]],
+        attendance_date: '2026-12-18',
+        status: 'Unmarked',
+      },
+    });
+    assert.equal(bulkUnmark.status, 200);
+    assert.equal(bulkUnmark.data.updatedCount, 1);
+
+    // Delete newly added employee without history directly; employee with history requires force=true
+    const newTempEmp = await apiReq(srv.baseUrl, '/api/employees', {
+      method: 'POST',
+      token: adminToken,
+      body: { full_name: 'Temp Delete Check' },
+    });
+    // First remove temp 24 limit conflict? Wait: we are at 24 active so add failed unless deactivated first; test deleting empIds[23] (deactivated with no history)
+    assert.equal(newTempEmp.status, 400);
+    const delNoHist = await apiReq(
+      srv.baseUrl,
+      `/api/employees/${empIds[23]}`,
+      { method: 'DELETE', token: adminToken }
+    );
+    assert.equal(delNoHist.status, 200);
+
+    const delWithHist = await apiReq(
+      srv.baseUrl,
+      `/api/employees/${empIds[0]}`,
+      { method: 'DELETE', token: adminToken }
+    );
+    assert.equal(delWithHist.status, 409);
+    assert.equal(delWithHist.data.hasHistory, true);
   });
 
   await t.test('Leave approval syncs to Daily Attendance skipping Sundays & Holidays', async () => {

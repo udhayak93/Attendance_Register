@@ -741,6 +741,80 @@ export function createApp(options = {}) {
     }
   );
 
+  app.delete('/api/employees/:id', requireAuth, requireAdmin, async (req, res) => {
+    const id = Number(req.params.id);
+    const force = req.query.force === 'true';
+
+    try {
+      const result = await db.transaction(async (tx) => {
+        const existing = await tx.get('SELECT * FROM employees WHERE id = ?', [
+          id,
+        ]);
+        if (!existing) {
+          const err = new Error('Employee not found');
+          err.status = 404;
+          throw err;
+        }
+
+        const [attRow, auditRow, leaveRow] = await Promise.all([
+          tx.get(
+            'SELECT COUNT(*) as cnt FROM attendance_records WHERE employee_id = ?',
+            [id]
+          ),
+          tx.get(
+            'SELECT COUNT(*) as cnt FROM attendance_audit_logs WHERE employee_id = ?',
+            [id]
+          ),
+          tx.get(
+            'SELECT COUNT(*) as cnt FROM leave_requests WHERE employee_id = ?',
+            [id]
+          ),
+        ]);
+
+        const hasHistory =
+          Number(attRow?.cnt || 0) > 0 ||
+          Number(auditRow?.cnt || 0) > 0 ||
+          Number(leaveRow?.cnt || 0) > 0;
+
+        if (hasHistory && !force) {
+          const err = new Error(
+            'Employee has existing attendance or leave history. Deactivate to preserve history, or confirm permanent deletion.'
+          );
+          err.status = 409;
+          err.hasHistory = true;
+          throw err;
+        }
+
+        if (hasHistory) {
+          await tx.run(
+            'DELETE FROM attendance_audit_logs WHERE employee_id = ?',
+            [id]
+          );
+          await tx.run(
+            'DELETE FROM attendance_records WHERE employee_id = ?',
+            [id]
+          );
+          await tx.run('DELETE FROM leave_requests WHERE employee_id = ?', [
+            id,
+          ]);
+        }
+
+        await tx.run('DELETE FROM employees WHERE id = ?', [id]);
+        return { deletedId: id, fullName: existing.full_name };
+      });
+
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      if (err.status) {
+        return res.status(err.status).json({
+          error: err.message,
+          ...(err.hasHistory ? { hasHistory: true } : {}),
+        });
+      }
+      return res.status(500).json({ error: 'Failed to delete employee' });
+    }
+  });
+
   // =========================================================================
   // DAILY ATTENDANCE REGISTER & AUDIT HISTORY
   // =========================================================================
@@ -759,6 +833,59 @@ export function createApp(options = {}) {
       actionOverride,
     }
   ) {
+    const now = getNowIST();
+    const existing = await tx.get(
+      'SELECT * FROM attendance_records WHERE employee_id = ? AND attendance_date = ?',
+      [employeeId, attendanceDate]
+    );
+
+    if (status === 'Unmarked') {
+      if (!existing) {
+        return {
+          employee_id: employeeId,
+          attendance_date: attendanceDate,
+          status: 'Unmarked',
+          unmarked: true,
+        };
+      }
+
+      await tx.run(
+        `INSERT INTO attendance_audit_logs
+         (attendance_record_id, employee_id, attendance_date, action,
+          old_status, new_status, old_in_time, new_in_time,
+          old_out_time, new_out_time, old_remarks, new_remarks,
+          reason, changed_by, changed_by_name, changed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          null,
+          employeeId,
+          attendanceDate,
+          actionOverride || 'UPDATE',
+          existing.status,
+          'Unmarked',
+          existing.in_time,
+          null,
+          existing.out_time,
+          null,
+          existing.remarks,
+          '',
+          reason ? String(reason).trim() : 'Attendance unmarked',
+          actor.id,
+          actor.full_name,
+          now,
+        ]
+      );
+
+      await tx.run('DELETE FROM attendance_records WHERE id = ?', [existing.id]);
+
+      return {
+        employee_id: employeeId,
+        attendance_date: attendanceDate,
+        status: 'Unmarked',
+        unmarked: true,
+      };
+    }
+
     const cleanIn = WORKING_STATUSES.has(status) && inTime ? inTime : null;
     const cleanOut = WORKING_STATUSES.has(status) && outTime ? outTime : null;
 
@@ -778,12 +905,6 @@ export function createApp(options = {}) {
     }
 
     const cleanRemarks = remarks ? String(remarks).trim() : '';
-    const now = getNowIST();
-
-    const existing = await tx.get(
-      'SELECT * FROM attendance_records WHERE employee_id = ? AND attendance_date = ?',
-      [employeeId, attendanceDate]
-    );
 
     let record;
     let action;
@@ -955,7 +1076,7 @@ export function createApp(options = {}) {
         error: 'Valid employee_id and attendance_date (YYYY-MM-DD) are required',
       });
     }
-    if (!VALID_STATUSES.has(status)) {
+    if (!VALID_STATUSES.has(status) && status !== 'Unmarked') {
       return res.status(400).json({ error: 'Invalid attendance status' });
     }
 
@@ -1011,7 +1132,7 @@ export function createApp(options = {}) {
         .status(400)
         .json({ error: 'Invalid attendance_date (YYYY-MM-DD)' });
     }
-    if (!VALID_STATUSES.has(status)) {
+    if (!VALID_STATUSES.has(status) && status !== 'Unmarked') {
       return res.status(400).json({ error: 'Invalid attendance status' });
     }
 

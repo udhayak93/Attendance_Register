@@ -60,6 +60,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ is_active }),
     }),
+  deleteEmployee: (id, force = false) =>
+    request(`/api/employees/${id}${force ? '?force=true' : ''}`, {
+      method: 'DELETE',
+    }),
 
   getDailyAttendance: (date) =>
     request(`/api/attendance/daily?date=${encodeURIComponent(date)}`),

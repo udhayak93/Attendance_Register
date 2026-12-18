@@ -27,6 +27,7 @@ const ATTENDANCE_STATUSES = [
   'Half Day',
   'Weekly Off',
   'Holiday',
+  'Unmarked',
 ];
 const WORKING_STATUSES = new Set(['Present', 'Half Day']);
 

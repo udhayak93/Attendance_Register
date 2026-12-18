@@ -30,6 +30,12 @@ export function DirectoryPage({ user }) {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // Delete confirmation state
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteHasHistory, setDeleteHasHistory] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
   const loadEmployees = useCallback(async () => {
     setLoading(true);
     setError('');
@@ -104,11 +110,50 @@ export function DirectoryPage({ user }) {
     }
   };
 
+  const openDeleteModal = (emp) => {
+    setDeleteTarget(emp);
+    setDeleteHasHistory(false);
+    setDeleteError('');
+  };
+
+  const handleConfirmDelete = async (force = false) => {
+    if (!deleteTarget) return;
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      await api.deleteEmployee(deleteTarget.id, force);
+      setDeleteTarget(null);
+      await loadEmployees();
+    } catch (err) {
+      if (err.status === 409) {
+        setDeleteHasHistory(true);
+        setDeleteError(err.message);
+      } else {
+        setDeleteError(err.message);
+      }
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeactivateInstead = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.toggleEmployeeStatus(deleteTarget.id, 0);
+      setDeleteTarget(null);
+      await loadEmployees();
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const atLimit = activeCount >= maxAllowed;
 
   return (
     <div className="space-y-5">
-      {/* Top Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="text-xs text-slate-500">
           <span className="font-semibold text-slate-900 tabular-nums">
@@ -131,10 +176,10 @@ export function DirectoryPage({ user }) {
       {/* Filters */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
           <input
             type="text"
-            className="enterprise-input pl-9"
+            className="enterprise-input pl-10"
             placeholder="Search name, code, or department..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -232,7 +277,7 @@ export function DirectoryPage({ user }) {
                         </span>
                       </td>
                       {isAdmin && (
-                        <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                        <td className="py-3 px-4 text-right space-x-3 whitespace-nowrap">
                           <button
                             onClick={() => openEditModal(emp)}
                             className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
@@ -243,11 +288,17 @@ export function DirectoryPage({ user }) {
                             onClick={() => handleToggleStatus(emp)}
                             className={`text-xs font-medium cursor-pointer ${
                               active
-                                ? 'text-rose-600 hover:text-rose-800'
+                                ? 'text-amber-700 hover:text-amber-900'
                                 : 'text-emerald-700 hover:text-emerald-900'
                             }`}
                           >
                             {active ? 'Deactivate' : 'Activate'}
+                          </button>
+                          <button
+                            onClick={() => openDeleteModal(emp)}
+                            className="text-xs font-medium text-rose-600 hover:text-rose-800 cursor-pointer"
+                          >
+                            Delete
                           </button>
                         </td>
                       )}
@@ -389,6 +440,72 @@ export function DirectoryPage({ user }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Confirmation Modal */}
+      {deleteTarget && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-sm enterprise-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Delete Employee
+              </h3>
+              <button
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs text-slate-600">
+              <p>
+                Remove{' '}
+                <strong className="text-slate-900">
+                  {deleteTarget.full_name}
+                </strong>{' '}
+                ({deleteTarget.employee_code})?
+              </p>
+
+              {deleteError && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                  {deleteError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setDeleteTarget(null)}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+                {deleteHasHistory && deleteTarget.is_active === 1 && (
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    onClick={handleDeactivateInstead}
+                    className="btn-primary"
+                  >
+                    Deactivate (Keep History)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => handleConfirmDelete(deleteHasHistory)}
+                  className="inline-flex items-center justify-center rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-55 cursor-pointer"
+                >
+                  {deleting
+                    ? 'Deleting...'
+                    : deleteHasHistory
+                      ? 'Delete Permanently'
+                      : 'Delete'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

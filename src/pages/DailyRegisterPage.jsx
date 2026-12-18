@@ -16,6 +16,7 @@ const ATTENDANCE_STATUSES = [
   'Half Day',
   'Weekly Off',
   'Holiday',
+  'Unmarked',
 ];
 const WORKING_STATUSES = new Set(['Present', 'Half Day']);
 
@@ -161,6 +162,23 @@ export function DailyRegisterPage({ user }) {
       setEditError(err.message);
     } finally {
       setEditSaving(false);
+    }
+  };
+
+  const handleQuickUnmark = async (row) => {
+    setError('');
+    setBannerMsg('');
+    try {
+      await api.markAttendance({
+        employee_id: row.employee_id,
+        attendance_date: date,
+        status: 'Unmarked',
+        reason: 'Unmarked from Daily Register',
+      });
+      setBannerMsg(`Unmarked ${row.full_name} (${date}).`);
+      await loadDaily();
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -414,6 +432,14 @@ export function DailyRegisterPage({ user }) {
                             className="font-medium text-[#013220] hover:underline cursor-pointer"
                           >
                             Mark
+                          </button>
+                        )}
+                        {isAdmin && row.is_marked && (
+                          <button
+                            onClick={() => handleQuickUnmark(row)}
+                            className="font-medium text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Unmark
                           </button>
                         )}
                         <button
