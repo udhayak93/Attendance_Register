@@ -486,15 +486,17 @@ export function createApp(options = {}) {
       join_date,
     } = req.body || {};
 
-    if (!employee_code || !full_name || !department || !join_date) {
-      return res.status(400).json({
-        error:
-          'Employee code, full name, department, and join date are required',
-      });
+    const cleanName = full_name ? String(full_name).trim() : '';
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Employee full name is required' });
     }
-    if (!isValidDateStr(join_date)) {
+
+    const cleanJoinDate = join_date ? String(join_date).trim() : getTodayIST();
+    if (!isValidDateStr(cleanJoinDate)) {
       return res.status(400).json({ error: 'Invalid join date (YYYY-MM-DD)' });
     }
+
+    const cleanDepartment = department ? String(department).trim() : 'General';
 
     try {
       const created = await db.transaction(async (tx) => {
@@ -510,19 +512,36 @@ export function createApp(options = {}) {
           throw err;
         }
 
+        let cleanCode = employee_code
+          ? String(employee_code).trim().toUpperCase()
+          : '';
+        if (!cleanCode) {
+          const existingCodes = await tx.all(
+            'SELECT employee_code FROM employees'
+          );
+          const used = new Set(
+            existingCodes.map((r) => String(r.employee_code).toUpperCase())
+          );
+          let seq = existingCodes.length + 1;
+          while (used.has(`VPL-${String(seq).padStart(3, '0')}`)) {
+            seq++;
+          }
+          cleanCode = `VPL-${String(seq).padStart(3, '0')}`;
+        }
+
         const now = getNowIST();
         return tx.get(
           `INSERT INTO employees (employee_code, full_name, designation, department, email, phone, join_date, is_active, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
            RETURNING *`,
           [
-            String(employee_code).trim().toUpperCase(),
-            String(full_name).trim(),
+            cleanCode,
+            cleanName,
             designation ? String(designation).trim() : '',
-            String(department).trim(),
+            cleanDepartment,
             email ? String(email).trim() : null,
             phone ? String(phone).trim() : null,
-            join_date,
+            cleanJoinDate,
             now,
             now,
           ]
@@ -560,13 +579,22 @@ export function createApp(options = {}) {
       join_date,
     } = req.body || {};
 
-    if (!employee_code || !full_name || !department || !join_date) {
-      return res.status(400).json({
-        error:
-          'Employee code, full name, department, and join date are required',
-      });
+    const cleanName = full_name ? String(full_name).trim() : '';
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Employee full name is required' });
     }
-    if (!isValidDateStr(join_date)) {
+
+    const cleanCode = employee_code
+      ? String(employee_code).trim().toUpperCase()
+      : existing.employee_code;
+    const cleanDepartment = department
+      ? String(department).trim()
+      : existing.department || 'General';
+    const cleanJoinDate = join_date
+      ? String(join_date).trim()
+      : existing.join_date;
+
+    if (!isValidDateStr(cleanJoinDate)) {
       return res.status(400).json({ error: 'Invalid join date (YYYY-MM-DD)' });
     }
 
@@ -579,13 +607,15 @@ export function createApp(options = {}) {
          WHERE id = ?
          RETURNING *`,
         [
-          String(employee_code).trim().toUpperCase(),
-          String(full_name).trim(),
-          designation ? String(designation).trim() : '',
-          String(department).trim(),
+          cleanCode,
+          cleanName,
+          designation !== undefined
+            ? String(designation).trim()
+            : existing.designation,
+          cleanDepartment,
           email ? String(email).trim() : null,
           phone ? String(phone).trim() : null,
-          join_date,
+          cleanJoinDate,
           now,
           id,
         ]

@@ -136,18 +136,17 @@ test('VAIKUNTHAN PVT LTD Attendance Register — full business rules & API verif
     assert.equal(deact.status, 200);
     assert.equal(deact.data.employee.is_active, 0);
 
-    // Adding a new 24th active employee succeeds, then reactivating old 24th fails
+    // Adding a new 24th active employee with ONLY full_name (no code/department/join_date) succeeds
     const add24 = await apiReq(srv.baseUrl, '/api/employees', {
       method: 'POST',
       token: adminToken,
       body: {
-        employee_code: 'VPL-026',
         full_name: 'Replacement Employee',
-        department: 'Finance',
-        join_date: '2026-02-01',
       },
     });
     assert.equal(add24.status, 201);
+    assert.match(add24.data.employee.employee_code, /^VPL-\d{3}$/);
+    assert.equal(add24.data.employee.department, 'General');
 
     const reactFail = await apiReq(srv.baseUrl, `/api/employees/${empIds[23]}/status`, {
       method: 'PATCH',

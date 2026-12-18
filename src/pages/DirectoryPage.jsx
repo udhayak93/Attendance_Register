@@ -347,38 +347,6 @@ export function DirectoryPage({ user }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Employee Code *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="enterprise-input uppercase"
-                    placeholder="VPL-001"
-                    value={form.employee_code}
-                    onChange={(e) =>
-                      setForm({ ...form, employee_code: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Join Date *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    className="enterprise-input"
-                    value={form.join_date}
-                    onChange={(e) =>
-                      setForm({ ...form, join_date: e.target.value })
-                    }
-                  />
-                </div>
-              </div>
-
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   Full Name *
@@ -395,26 +363,54 @@ export function DirectoryPage({ user }) {
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Department *
-                </label>
-                <input
-                  type="text"
-                  required
-                  className="enterprise-input"
-                  placeholder="Operations / Engineering / Finance"
-                  value={form.department}
-                  onChange={(e) =>
-                    setForm({ ...form, department: e.target.value })
-                  }
-                />
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Email
+                    Department (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    className="enterprise-input"
+                    placeholder="Defaults to General"
+                    value={form.department}
+                    onChange={(e) =>
+                      setForm({ ...form, department: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Employee Code (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    className="enterprise-input uppercase"
+                    placeholder="Auto-generated if blank"
+                    value={form.employee_code}
+                    onChange={(e) =>
+                      setForm({ ...form, employee_code: e.target.value })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Join Date (Optional)
+                  </label>
+                  <input
+                    type="date"
+                    className="enterprise-input"
+                    value={form.join_date}
+                    onChange={(e) =>
+                      setForm({ ...form, join_date: e.target.value })
+                    }
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Email (Optional)
                   </label>
                   <input
                     type="email"
@@ -426,7 +422,7 @@ export function DirectoryPage({ user }) {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Phone
+                    Phone (Optional)
                   </label>
                   <input
                     type="text"
