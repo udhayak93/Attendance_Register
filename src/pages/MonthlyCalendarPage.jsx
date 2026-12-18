@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, X, History } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { api } from '../api.js';
 import { getStatusStyle, StatusBadge } from '../components/StatusBadge.jsx';
 import { AuditDrawer } from '../components/AuditDrawer.jsx';
@@ -41,7 +41,6 @@ export function MonthlyCalendarPage({ user }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Cell detail / quick edit modal
   const [selectedCell, setSelectedCell] = useState(null);
   const [cellForm, setCellForm] = useState({
     status: 'Present',
@@ -52,8 +51,6 @@ export function MonthlyCalendarPage({ user }) {
   });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
-
-  // Audit drawer
   const [auditTarget, setAuditTarget] = useState(null);
 
   const loadMonthly = useCallback(async () => {
@@ -131,10 +128,9 @@ export function MonthlyCalendarPage({ user }) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Controls & Legend */}
-      <div className="enterprise-card p-5 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-5">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex items-center gap-2">
           <button
             onClick={() => shiftMonth(-1)}
             className="btn-secondary p-2"
@@ -142,9 +138,8 @@ export function MonthlyCalendarPage({ user }) {
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-
           <select
-            className="enterprise-input w-36 font-medium"
+            className="enterprise-input w-36"
             value={month}
             onChange={(e) => setMonth(Number(e.target.value))}
           >
@@ -154,9 +149,8 @@ export function MonthlyCalendarPage({ user }) {
               </option>
             ))}
           </select>
-
           <select
-            className="enterprise-input w-28 font-medium tabular-nums"
+            className="enterprise-input w-24 tabular-nums"
             value={year}
             onChange={(e) => setYear(Number(e.target.value))}
           >
@@ -166,7 +160,6 @@ export function MonthlyCalendarPage({ user }) {
               </option>
             ))}
           </select>
-
           <button
             onClick={() => shiftMonth(1)}
             className="btn-secondary p-2"
@@ -176,7 +169,7 @@ export function MonthlyCalendarPage({ user }) {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-600">
           {[
             ['P', 'Present'],
             ['A', 'Absent'],
@@ -189,10 +182,9 @@ export function MonthlyCalendarPage({ user }) {
             return (
               <span
                 key={label}
-                className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 ${st.cell}`}
+                className={`rounded border px-1.5 py-0.5 font-medium ${st.cell}`}
               >
-                <span>{short}</span>
-                <span className="font-normal opacity-80">• {label}</span>
+                {short} {label}
               </span>
             );
           })}
@@ -200,116 +192,87 @@ export function MonthlyCalendarPage({ user }) {
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
           {error}
         </div>
       )}
 
-      {/* Matrix Calendar */}
       <div className="enterprise-card overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-sm text-slate-500">
-            Loading monthly attendance matrix...
+          <div className="p-8 text-center text-xs text-slate-500">
+            Loading calendar...
           </div>
         ) : !data || data.rows.length === 0 ? (
-          <div className="p-12 text-center text-sm text-slate-500">
-            No employee records to display for {MONTH_NAMES[month - 1]} {year}.
+          <div className="p-10 text-center text-xs text-slate-500">
+            No employee records for {MONTH_NAMES[month - 1]} {year}.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-semibold uppercase text-slate-500">
-                  <th className="sticky left-0 z-20 bg-slate-50 py-3 px-4 min-w-[190px] border-r border-slate-200">
+                <tr className="border-b border-slate-100 text-[10px] font-medium uppercase text-slate-400">
+                  <th className="sticky left-0 z-20 bg-white py-2.5 px-4 min-w-[170px] border-r border-slate-100">
                     Employee
                   </th>
                   {data.days.map((d) => (
                     <th
                       key={d.date}
-                      className={`py-2 px-1 text-center min-w-[34px] tabular-nums border-r border-slate-100 ${
+                      className={`py-2 px-1 text-center min-w-[32px] tabular-nums ${
                         d.holiday
-                          ? 'bg-indigo-50 text-indigo-700'
+                          ? 'bg-indigo-50/70 text-indigo-700'
                           : d.isSunday
-                            ? 'bg-slate-200/70 text-slate-600'
+                            ? 'bg-slate-100 text-slate-500'
                             : ''
                       }`}
-                      title={
-                        d.holiday
-                          ? `Holiday: ${d.holiday.title}`
-                          : d.isSunday
-                            ? 'Sunday Weekly Off'
-                            : d.date
-                      }
                     >
-                      <div>{d.day}</div>
-                      <div className="text-[9px] font-normal">
-                        {d.holiday ? 'HOL' : d.isSunday ? 'SUN' : ''}
-                      </div>
+                      {d.day}
                     </th>
                   ))}
-                  <th className="py-3 px-2.5 text-center bg-emerald-50/70 text-emerald-800 border-l border-slate-200">
+                  <th className="py-2.5 px-2 text-center border-l border-slate-100">
                     P
                   </th>
-                  <th className="py-3 px-2.5 text-center bg-rose-50/70 text-rose-800">
-                    A
-                  </th>
-                  <th className="py-3 px-2.5 text-center bg-amber-50/70 text-amber-800">
-                    L
-                  </th>
-                  <th className="py-3 px-2.5 text-center bg-sky-50/70 text-sky-800">
-                    HD
-                  </th>
-                  <th className="py-3 px-3 text-right bg-slate-50">Hours</th>
+                  <th className="py-2.5 px-2 text-center">A</th>
+                  <th className="py-2.5 px-2 text-center">L</th>
+                  <th className="py-2.5 px-2 text-center">HD</th>
+                  <th className="py-2.5 px-3 text-right">Hours</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-xs">
                 {data.rows.map((row) => (
-                  <tr key={row.employee_id} className="hover:bg-slate-50/50">
-                    <td className="sticky left-0 z-10 bg-white py-2.5 px-4 border-r border-slate-200">
-                      <div className="font-semibold text-slate-900 truncate max-w-[170px]">
+                  <tr key={row.employee_id}>
+                    <td className="sticky left-0 z-10 bg-white py-2 px-4 border-r border-slate-100">
+                      <div className="font-medium text-slate-900 truncate max-w-[155px]">
                         {row.full_name}
                       </div>
-                      <div className="text-[10px] text-slate-500 tabular-nums">
-                        {row.employee_code} • {row.department}
-                      </div>
                     </td>
-
                     {data.days.map((d) => {
                       const cell = row.cells[d.date];
                       const style = getStatusStyle(cell.status);
                       return (
-                        <td
-                          key={d.date}
-                          className="p-0.5 text-center border-r border-slate-100"
-                        >
+                        <td key={d.date} className="p-0.5 text-center">
                           <button
                             onClick={() => openCellModal(row, d)}
-                            className={`w-full h-7 rounded border text-[10px] font-bold transition-transform hover:scale-105 cursor-pointer ${style.cell}`}
-                            title={`${row.full_name} • ${d.date}: ${cell.status}${
-                              cell.in_time
-                                ? ` (${cell.in_time}–${cell.out_time || '—'})`
-                                : ''
-                            }`}
+                            className={`w-full h-7 rounded border text-[10px] font-semibold cursor-pointer ${style.cell}`}
+                            title={`${row.full_name} • ${d.date}: ${cell.status}`}
                           >
                             {style.short}
                           </button>
                         </td>
                       );
                     })}
-
-                    <td className="py-2 px-2.5 text-center font-bold tabular-nums text-emerald-700 bg-emerald-50/30 border-l border-slate-200">
+                    <td className="py-2 px-2 text-center font-semibold tabular-nums text-emerald-700 border-l border-slate-100">
                       {row.summary.present}
                     </td>
-                    <td className="py-2 px-2.5 text-center font-bold tabular-nums text-rose-700 bg-rose-50/30">
+                    <td className="py-2 px-2 text-center font-semibold tabular-nums text-rose-700">
                       {row.summary.absent}
                     </td>
-                    <td className="py-2 px-2.5 text-center font-bold tabular-nums text-amber-800 bg-amber-50/30">
+                    <td className="py-2 px-2 text-center font-semibold tabular-nums text-amber-700">
                       {row.summary.leave}
                     </td>
-                    <td className="py-2 px-2.5 text-center font-bold tabular-nums text-sky-700 bg-sky-50/30">
+                    <td className="py-2 px-2 text-center font-semibold tabular-nums text-sky-700">
                       {row.summary.half_day}
                     </td>
-                    <td className="py-2 px-3 text-right font-semibold tabular-nums text-slate-800 whitespace-nowrap">
+                    <td className="py-2 px-3 text-right font-medium tabular-nums text-slate-700 whitespace-nowrap">
                       {formatMinutes(row.summary.total_worked_minutes)}
                     </td>
                   </tr>
@@ -320,27 +283,21 @@ export function MonthlyCalendarPage({ user }) {
         )}
       </div>
 
-      {/* Cell Detail / Edit Modal */}
       {selectedCell && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md enterprise-card overflow-hidden">
-            <div className="flex items-center justify-between bg-[#013220] px-5 py-4 text-white">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
               <div>
-                <h3 className="text-sm font-semibold">
-                  {selectedCell.row.employee_code} — {selectedCell.row.full_name}
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {selectedCell.row.full_name}
                 </h3>
-                <p className="text-xs text-slate-300 tabular-nums">
-                  Date: {selectedCell.dayInfo.date}
-                  {selectedCell.dayInfo.holiday
-                    ? ` • Holiday (${selectedCell.dayInfo.holiday.title})`
-                    : selectedCell.dayInfo.isSunday
-                      ? ' • Sunday Weekly Off'
-                      : ''}
+                <p className="text-xs text-slate-500 tabular-nums">
+                  {selectedCell.dayInfo.date}
                 </p>
               </div>
               <button
                 onClick={() => setSelectedCell(null)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -353,9 +310,8 @@ export function MonthlyCalendarPage({ user }) {
                     {saveError}
                   </div>
                 )}
-
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     Status
                   </label>
                   <select
@@ -372,12 +328,11 @@ export function MonthlyCalendarPage({ user }) {
                     ))}
                   </select>
                 </div>
-
                 {WORKING_STATUSES.has(cellForm.status) && (
-                  <div className="grid grid-cols-2 gap-4">
+                  <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        IN Time (IST)
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        IN Time
                       </label>
                       <input
                         type="time"
@@ -389,8 +344,8 @@ export function MonthlyCalendarPage({ user }) {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-slate-600 mb-1">
-                        OUT Time (IST)
+                      <label className="block text-xs font-medium text-slate-700 mb-1">
+                        OUT Time
                       </label>
                       <input
                         type="time"
@@ -403,9 +358,8 @@ export function MonthlyCalendarPage({ user }) {
                     </div>
                   </div>
                 )}
-
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     Remarks
                   </label>
                   <input
@@ -417,22 +371,6 @@ export function MonthlyCalendarPage({ user }) {
                     }
                   />
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Audit Reason
-                  </label>
-                  <input
-                    type="text"
-                    className="enterprise-input"
-                    placeholder="Reason for marking/correction"
-                    value={cellForm.reason}
-                    onChange={(e) =>
-                      setCellForm({ ...cellForm, reason: e.target.value })
-                    }
-                  />
-                </div>
-
                 <div className="flex items-center justify-between pt-2 border-t border-slate-100">
                   <button
                     type="button"
@@ -443,9 +381,8 @@ export function MonthlyCalendarPage({ user }) {
                         title: `${selectedCell.row.full_name} (${selectedCell.dayInfo.date})`,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#065236] hover:underline cursor-pointer"
+                    className="text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
                   >
-                    <History className="h-3.5 w-3.5" />
                     Audit History
                   </button>
                   <div className="flex gap-2">
@@ -467,31 +404,25 @@ export function MonthlyCalendarPage({ user }) {
                 </div>
               </form>
             ) : (
-              <div className="p-5 space-y-3 text-sm">
+              <div className="p-5 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-500">Status</span>
                   <StatusBadge status={selectedCell.cell.status} />
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">IN / OUT (IST)</span>
-                  <span className="font-medium tabular-nums">
+                  <span className="text-slate-500">IN / OUT</span>
+                  <span className="tabular-nums font-medium">
                     {selectedCell.cell.in_time || '—'} –{' '}
                     {selectedCell.cell.out_time || '—'}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Worked Duration</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="text-slate-500">Hours</span>
+                  <span className="tabular-nums font-medium">
                     {formatMinutes(selectedCell.cell.worked_minutes)}
                   </span>
                 </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-500">Remarks</span>
-                  <span className="text-slate-700">
-                    {selectedCell.cell.remarks || '—'}
-                  </span>
-                </div>
-                <div className="pt-3 border-t border-slate-100 flex justify-between items-center">
+                <div className="pt-3 border-t border-slate-100 flex justify-between">
                   <button
                     onClick={() =>
                       setAuditTarget({
@@ -500,14 +431,13 @@ export function MonthlyCalendarPage({ user }) {
                         title: `${selectedCell.row.full_name} (${selectedCell.dayInfo.date})`,
                       })
                     }
-                    className="btn-secondary text-xs"
+                    className="btn-secondary"
                   >
-                    <History className="h-3.5 w-3.5" />
-                    View Audit Trail
+                    Audit History
                   </button>
                   <button
                     onClick={() => setSelectedCell(null)}
-                    className="btn-primary text-xs"
+                    className="btn-primary"
                   >
                     Close
                   </button>

@@ -122,18 +122,19 @@ export function createSessionPayload(user) {
   };
 }
 
+export function extractTokenFromRequest(req) {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  const cookies = parseCookies(req.headers.cookie);
+  return cookies[COOKIE_NAME] || null;
+}
+
 export function buildAuthMiddleware(db, secret) {
   return async function requireAuth(req, res, next) {
     try {
-      let token = null;
-      const authHeader = req.headers.authorization;
-      if (authHeader && authHeader.startsWith('Bearer ')) {
-        token = authHeader.slice(7).trim();
-      } else {
-        const cookies = parseCookies(req.headers.cookie);
-        token = cookies[COOKIE_NAME];
-      }
-
+      const token = extractTokenFromRequest(req);
       const payload = verifyToken(token, secret);
       if (!payload) {
         return res.status(401).json({ error: 'Authentication required' });

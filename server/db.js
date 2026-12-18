@@ -186,6 +186,12 @@ function createSqliteAdapter(dbPath) {
   return {
     ...runner,
     async init() {
+      try {
+        const ready = raw.prepare('SELECT 1 FROM company_settings WHERE id = 1').get();
+        if (ready) return;
+      } catch {
+        // Table not yet created; proceed with schema initialization
+      }
       for (const stmt of getSchemaStatements('sqlite')) {
         raw.exec(stmt);
       }
@@ -250,6 +256,12 @@ function createLibsqlAdapter(url, authToken) {
     ...baseRunner,
     async init() {
       await client.execute('PRAGMA foreign_keys = ON');
+      try {
+        const check = await client.execute('SELECT 1 FROM company_settings WHERE id = 1');
+        if (check.rows.length > 0) return;
+      } catch {
+        // Proceed with DDL
+      }
       for (const stmt of getSchemaStatements('sqlite')) {
         await client.execute(stmt);
       }
@@ -320,6 +332,12 @@ function createPostgresAdapter(connectionString) {
   return {
     ...baseRunner,
     async init() {
+      try {
+        const check = await pool.query('SELECT 1 FROM company_settings WHERE id = 1');
+        if (check.rows.length > 0) return;
+      } catch {
+        // Table not yet created; proceed with DDL
+      }
       for (const stmt of getSchemaStatements('postgres')) {
         await pool.query(stmt);
       }

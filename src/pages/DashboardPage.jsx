@@ -1,26 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import {
-  Users,
-  UserCheck,
-  UserX,
-  CalendarClock,
-  ArrowRight,
-  History,
-  Calendar,
-  AlertCircle,
-} from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { api } from '../api.js';
-import { BrandMark } from '../components/BrandLogo.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
-import {
-  AttendanceTrendChart,
-  StatusDistributionBar,
-} from '../components/Charts.jsx';
-import {
-  formatDateDisplay,
-  formatISTTimestamp,
-  formatMinutes,
-} from '../utils/ist.js';
+import { AttendanceTrendChart } from '../components/Charts.jsx';
+import { formatDateDisplay, formatMinutes } from '../utils/ist.js';
 
 export function DashboardPage({ user, onNavigate }) {
   const [data, setData] = useState(null);
@@ -50,20 +33,20 @@ export function DashboardPage({ user, onNavigate }) {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="space-y-5">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="enterprise-card p-5 h-28 animate-pulse bg-white" />
+            <div key={i} className="enterprise-card p-5 h-24 animate-pulse" />
           ))}
         </div>
-        <div className="enterprise-card p-6 h-72 animate-pulse bg-white" />
+        <div className="enterprise-card p-6 h-64 animate-pulse" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="enterprise-card p-6 border-rose-200 bg-rose-50 text-rose-800 text-sm">
+      <div className="enterprise-card p-5 border-rose-200 bg-rose-50 text-rose-700 text-sm">
         Failed to load dashboard: {error}
       </div>
     );
@@ -80,7 +63,6 @@ export function DashboardPage({ user, onNavigate }) {
     todaySnapshot,
     trend,
     recentAudits,
-    upcomingHolidays,
   } = data;
 
   const workingPresent = (counts.Present || 0) + (counts['Half Day'] || 0);
@@ -89,31 +71,25 @@ export function DashboardPage({ user, onNavigate }) {
 
   return (
     <div className="space-y-6">
-      {/* Top context strip */}
-      <div className="enterprise-card px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-gradient-to-r from-[#013220] to-[#065236] text-white border-none">
-        <div className="flex items-center gap-3.5">
-          <BrandMark size="lg" variant="light" />
-          <div>
-            <div className="text-xs font-medium uppercase tracking-wider text-emerald-200">
-              Today in Asia/Kolkata (IST)
-            </div>
-            <div className="mt-0.5 text-lg font-bold">
-              {formatDateDisplay(today)}
-            </div>
-            <div className="mt-1 text-xs text-slate-200">
-              {holiday
-                ? `Company Holiday: ${holiday.title}`
-                : isSunday
-                  ? 'Sunday Weekly Holiday — Default status is Weekly Off'
-                  : 'Standard Working Day • Flexible hours with manual IN/OUT tracking'}
-            </div>
+      {/* Minimal Context Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <div className="text-sm font-semibold text-slate-900">
+            {formatDateDisplay(today)}
+          </div>
+          <div className="text-xs text-slate-500 mt-0.5">
+            {holiday
+              ? `Company Holiday: ${holiday.title}`
+              : isSunday
+                ? 'Sunday Weekly Holiday (Weekly Off)'
+                : 'Working Day • Asia/Kolkata (IST)'}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex items-center gap-2">
           {isAdmin && (
             <button
               onClick={() => onNavigate('daily')}
-              className="inline-flex items-center gap-2 rounded-lg bg-white px-4 py-2 text-xs font-semibold text-[#013220] hover:bg-slate-100 transition-colors cursor-pointer"
+              className="btn-primary"
             >
               Mark Today&apos;s Attendance
               <ArrowRight className="h-3.5 w-3.5" />
@@ -121,181 +97,106 @@ export function DashboardPage({ user, onNavigate }) {
           )}
           <button
             onClick={() => onNavigate('reports')}
-            className="inline-flex items-center gap-2 rounded-lg border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors cursor-pointer"
+            className="btn-secondary"
           >
-            Export Reports
+            Reports
           </button>
         </div>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="enterprise-card p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Active Employees
-            </span>
-            <div className="rounded-lg bg-slate-100 p-2 text-[#013220]">
-              <Users className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">
+      {/* 4 Minimal Stat Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="enterprise-card p-4">
+          <div className="text-xs font-medium text-slate-500">Active Staff</div>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="text-2xl font-semibold text-slate-900 tabular-nums">
               {totalActive}
             </span>
-            <span className="text-xs font-medium text-slate-500 tabular-nums">
-              / {maxEmployees} max (&lt; 25 rule)
+            <span className="text-xs text-slate-400 tabular-nums">
+              / {maxEmployees}
             </span>
-          </div>
-          <div className="mt-2 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-[#065236]"
-              style={{
-                width: `${Math.min(100, (totalActive / maxEmployees) * 100)}%`,
-              }}
-            />
           </div>
         </div>
 
-        <div className="enterprise-card p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Present Today
-            </span>
-            <div className="rounded-lg bg-emerald-50 p-2 text-emerald-700">
-              <UserCheck className="h-4 w-4" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">
+        <div className="enterprise-card p-4">
+          <div className="text-xs font-medium text-slate-500">Present Today</div>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold text-emerald-700 tabular-nums">
               {counts.Present || 0}
             </span>
-            <span className="text-xs font-medium text-emerald-700 tabular-nums">
-              +{counts['Half Day'] || 0} half day ({attendancePct}%)
-            </span>
-          </div>
-          <div className="mt-2 text-xs text-slate-500">
-            Unmarked today:{' '}
-            <span className="font-semibold text-slate-700 tabular-nums">
-              {counts.Unmarked || 0}
+            <span className="text-xs text-slate-500 tabular-nums">
+              {attendancePct}%
             </span>
           </div>
         </div>
 
-        <div className="enterprise-card p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Absent &amp; On Leave
-            </span>
-            <div className="rounded-lg bg-rose-50 p-2 text-rose-700">
-              <UserX className="h-4 w-4" />
-            </div>
+        <div className="enterprise-card p-4">
+          <div className="text-xs font-medium text-slate-500">
+            Absent &amp; Leave
           </div>
-          <div className="mt-3 flex items-baseline gap-3">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold text-slate-900 tabular-nums">
               {(counts.Absent || 0) + (counts.Leave || 0)}
             </span>
             <span className="text-xs text-slate-500 tabular-nums">
-              {counts.Absent || 0} absent • {counts.Leave || 0} leave
-            </span>
-          </div>
-          <div className="mt-2 text-xs text-slate-500">
-            Off / Holiday:{' '}
-            <span className="font-semibold text-slate-700 tabular-nums">
-              {(counts['Weekly Off'] || 0) + (counts.Holiday || 0)}
+              {counts.Absent || 0}A · {counts.Leave || 0}L
             </span>
           </div>
         </div>
 
-        <div className="enterprise-card p-5">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Pending Leaves
-            </span>
-            <div className="rounded-lg bg-amber-50 p-2 text-amber-700">
-              <CalendarClock className="h-4 w-4" />
-            </div>
+        <div className="enterprise-card p-4">
+          <div className="text-xs font-medium text-slate-500">
+            Pending Leaves
           </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-2xl font-bold text-slate-900 tabular-nums">
+          <div className="mt-1.5 flex items-baseline justify-between">
+            <span className="text-2xl font-semibold text-slate-900 tabular-nums">
               {pendingLeaves}
             </span>
-            <span className="text-xs text-slate-500">awaiting review</span>
+            <button
+              onClick={() => onNavigate('leaves')}
+              className="text-xs font-medium text-[#013220] hover:underline cursor-pointer"
+            >
+              Review
+            </button>
           </div>
-          <button
-            onClick={() => onNavigate('leaves')}
-            className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#065236] hover:underline cursor-pointer"
-          >
-            Open Leave Management <ArrowRight className="h-3 w-3" />
-          </button>
         </div>
       </div>
 
-      {/* Charts Row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="enterprise-card p-5 lg:col-span-2">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                14-Day Attendance Trend
-              </h2>
-              <p className="text-xs text-slate-500">
-                Daily attendance breakdown across active staff (IST)
-              </p>
-            </div>
-          </div>
-          <AttendanceTrendChart trend={trend} totalActive={totalActive} />
+      {/* 14-Day Trend */}
+      <div className="enterprise-card p-5">
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-semibold text-slate-900">
+            14-Day Attendance Trend
+          </h2>
+          <span className="text-xs text-slate-400">Asia/Kolkata</span>
         </div>
+        <AttendanceTrendChart trend={trend} totalActive={totalActive} />
+      </div>
 
-        <div className="enterprise-card p-5">
-          <div className="mb-4">
-            <h2 className="text-sm font-bold text-slate-900">
-              Today&apos;s Distribution
+      {/* Snapshot + Audit */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div className="enterprise-card lg:col-span-2 overflow-hidden">
+          <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Today&apos;s Register
             </h2>
-            <p className="text-xs text-slate-500">
-              Status share across {totalActive} active employees
-            </p>
-          </div>
-          <StatusDistributionBar counts={counts} total={totalActive} />
-        </div>
-      </div>
-
-      {/* Bottom Row: Today's Register Snapshot + Audit & Holidays */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        <div className="enterprise-card xl:col-span-2 overflow-hidden">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Today&apos;s Attendance Snapshot
-              </h2>
-              <p className="text-xs text-slate-500">
-                Live register status for {today}
-              </p>
-            </div>
             <button
               onClick={() => onNavigate('daily')}
-              className="btn-secondary text-xs py-1.5 px-3"
+              className="text-xs font-medium text-[#013220] hover:underline cursor-pointer"
             >
-              View Full Register
+              Open Register
             </button>
           </div>
 
           {todaySnapshot.length === 0 ? (
             <div className="p-8 text-center">
-              <AlertCircle className="h-8 w-8 text-slate-300 mx-auto" />
-              <p className="mt-2 text-sm font-medium text-slate-700">
-                No active employees found
-              </p>
-              <p className="mt-1 text-xs text-slate-500">
-                Add employees in the Employee Directory (up to 24 active staff) to
-                begin marking attendance.
-              </p>
+              <p className="text-sm text-slate-600">No active employees yet.</p>
               {isAdmin && (
                 <button
                   onClick={() => onNavigate('directory')}
-                  className="btn-primary mt-4 text-xs"
+                  className="btn-primary mt-3"
                 >
-                  Go to Employee Directory
+                  Add Employee
                 </button>
               )}
             </div>
@@ -303,37 +204,37 @@ export function DashboardPage({ user, onNavigate }) {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                    <th className="py-3 px-4">Employee</th>
-                    <th className="py-3 px-4">Department</th>
-                    <th className="py-3 px-4">Status</th>
-                    <th className="py-3 px-4">IN / OUT (IST)</th>
-                    <th className="py-3 px-4 text-right">Duration</th>
+                  <tr className="border-b border-slate-100 text-[11px] font-medium uppercase text-slate-400">
+                    <th className="py-2.5 px-5">Employee</th>
+                    <th className="py-2.5 px-4">Department</th>
+                    <th className="py-2.5 px-4">Status</th>
+                    <th className="py-2.5 px-4">IN / OUT</th>
+                    <th className="py-2.5 px-5 text-right">Hours</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
-                  {todaySnapshot.slice(0, 10).map((emp) => (
-                    <tr key={emp.id} className="hover:bg-slate-50/70">
-                      <td className="py-2.5 px-4">
-                        <div className="font-semibold text-slate-900 text-xs sm:text-sm">
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {todaySnapshot.slice(0, 8).map((emp) => (
+                    <tr key={emp.id} className="hover:bg-slate-50/60">
+                      <td className="py-2.5 px-5">
+                        <span className="font-medium text-slate-900">
                           {emp.full_name}
-                        </div>
-                        <div className="text-[11px] text-slate-500 tabular-nums">
+                        </span>
+                        <span className="ml-2 text-slate-400 tabular-nums">
                           {emp.employee_code}
-                        </div>
+                        </span>
                       </td>
-                      <td className="py-2.5 px-4 text-xs text-slate-600">
+                      <td className="py-2.5 px-4 text-slate-600">
                         {emp.department}
                       </td>
                       <td className="py-2.5 px-4">
                         <StatusBadge status={emp.status} size="xs" />
                       </td>
-                      <td className="py-2.5 px-4 text-xs tabular-nums text-slate-700">
+                      <td className="py-2.5 px-4 tabular-nums text-slate-600">
                         {emp.in_time || emp.out_time
                           ? `${emp.in_time || '—'} – ${emp.out_time || '—'}`
                           : '—'}
                       </td>
-                      <td className="py-2.5 px-4 text-right text-xs font-medium tabular-nums text-slate-700">
+                      <td className="py-2.5 px-5 text-right tabular-nums text-slate-700 font-medium">
                         {formatMinutes(emp.worked_minutes)}
                       </td>
                     </tr>
@@ -344,87 +245,35 @@ export function DashboardPage({ user, onNavigate }) {
           )}
         </div>
 
-        <div className="space-y-6">
-          {/* Recent Audit Activity */}
-          <div className="enterprise-card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-              <div className="flex items-center gap-2">
-                <History className="h-4 w-4 text-[#065236]" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Recent Audit Activity
-                </h2>
-              </div>
-            </div>
-            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-              {recentAudits.length === 0 ? (
-                <div className="p-6 text-center text-xs text-slate-500">
-                  No attendance changes recorded yet.
-                </div>
-              ) : (
-                recentAudits.map((a) => (
-                  <div key={a.id} className="px-4 py-3 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-semibold text-slate-800 truncate">
-                        {a.employee_code} • {a.employee_name}
-                      </span>
-                      <StatusBadge status={a.new_status} size="xs" />
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-500">
-                      <span>
-                        Date: <strong className="tabular-nums">{a.attendance_date}</strong> ({a.action})
-                      </span>
-                      <span className="tabular-nums">
-                        {formatISTTimestamp(a.changed_at).slice(11, 20)}
-                      </span>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+        <div className="enterprise-card overflow-hidden">
+          <div className="border-b border-slate-100 px-5 py-3.5">
+            <h2 className="text-sm font-semibold text-slate-900">
+              Recent Activity
+            </h2>
           </div>
-
-          {/* Upcoming Holidays */}
-          <div className="enterprise-card overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-              <div className="flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-[#065236]" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Upcoming Holidays
-                </h2>
+          <div className="divide-y divide-slate-100">
+            {recentAudits.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                No audit activity yet.
               </div>
-              <button
-                onClick={() => onNavigate('settings')}
-                className="text-xs font-medium text-[#065236] hover:underline cursor-pointer"
-              >
-                Manage
-              </button>
-            </div>
-            <div className="divide-y divide-slate-100">
-              {upcomingHolidays.length === 0 ? (
-                <div className="p-5 text-center text-xs text-slate-500">
-                  No upcoming holidays configured. Sundays remain automatic Weekly Off.
-                </div>
-              ) : (
-                upcomingHolidays.map((h) => (
-                  <div
-                    key={h.id}
-                    className="flex items-center justify-between px-4 py-3 text-xs"
-                  >
-                    <div>
-                      <div className="font-semibold text-slate-800">{h.title}</div>
-                      {h.description && (
-                        <div className="text-[11px] text-slate-500">
-                          {h.description}
-                        </div>
-                      )}
+            ) : (
+              recentAudits.slice(0, 6).map((a) => (
+                <div
+                  key={a.id}
+                  className="px-5 py-2.5 flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate font-medium text-slate-800">
+                      {a.employee_name}
                     </div>
-                    <span className="rounded-md bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 tabular-nums">
-                      {h.holiday_date}
-                    </span>
+                    <div className="text-[11px] text-slate-400 tabular-nums">
+                      {a.attendance_date}
+                    </div>
                   </div>
-                ))
-              )}
-            </div>
+                  <StatusBadge status={a.new_status} size="xs" />
+                </div>
+              ))
+            )}
           </div>
         </div>
       </div>

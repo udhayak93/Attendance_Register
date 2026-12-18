@@ -1,13 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  CheckSquare,
-  History,
-  Edit2,
-  X,
-  Calendar as CalendarIcon,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { api } from '../api.js';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import { AuditDrawer } from '../components/AuditDrawer.jsx';
@@ -25,7 +17,6 @@ const ATTENDANCE_STATUSES = [
   'Weekly Off',
   'Holiday',
 ];
-
 const WORKING_STATUSES = new Set(['Present', 'Half Day']);
 
 function shiftDate(dateStr, delta) {
@@ -45,7 +36,6 @@ export function DailyRegisterPage({ user }) {
   const [error, setError] = useState('');
   const [bannerMsg, setBannerMsg] = useState('');
 
-  // Bulk marking state
   const [selectedIds, setSelectedIds] = useState([]);
   const [bulkStatus, setBulkStatus] = useState('Present');
   const [bulkIn, setBulkIn] = useState('09:30');
@@ -53,7 +43,6 @@ export function DailyRegisterPage({ user }) {
   const [bulkRemarks, setBulkRemarks] = useState('');
   const [bulkSaving, setBulkSaving] = useState(false);
 
-  // Individual edit modal state
   const [editRow, setEditRow] = useState(null);
   const [editForm, setEditForm] = useState({
     status: 'Present',
@@ -65,7 +54,6 @@ export function DailyRegisterPage({ user }) {
   const [editSaving, setEditSaving] = useState(false);
   const [editError, setEditError] = useState('');
 
-  // Audit drawer state
   const [auditTarget, setAuditTarget] = useState(null);
 
   const loadDaily = useCallback(async () => {
@@ -89,11 +77,8 @@ export function DailyRegisterPage({ user }) {
   const rows = data?.rows || [];
 
   const toggleSelectAll = () => {
-    if (selectedIds.length === rows.length) {
-      setSelectedIds([]);
-    } else {
-      setSelectedIds(rows.map((r) => r.employee_id));
-    }
+    if (selectedIds.length === rows.length) setSelectedIds([]);
+    else setSelectedIds(rows.map((r) => r.employee_id));
   };
 
   const toggleRow = (empId) => {
@@ -118,9 +103,7 @@ export function DailyRegisterPage({ user }) {
         remarks: bulkRemarks,
         reason: `Bulk marked as ${bulkStatus}`,
       });
-      setBannerMsg(
-        `Updated attendance for ${res.updatedCount} employee(s) on ${date}.`
-      );
+      setBannerMsg(`Updated ${res.updatedCount} employee(s) on ${date}.`);
       setBulkRemarks('');
       await loadDaily();
     } catch (err) {
@@ -172,7 +155,7 @@ export function DailyRegisterPage({ user }) {
         reason: editForm.reason || 'Manual register update',
       });
       setEditRow(null);
-      setBannerMsg(`Saved attendance for ${editRow.full_name} (${date}).`);
+      setBannerMsg(`Saved ${editRow.full_name} (${date}).`);
       await loadDaily();
     } catch (err) {
       setEditError(err.message);
@@ -182,10 +165,10 @@ export function DailyRegisterPage({ user }) {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Date Navigation & Summary Strip */}
-      <div className="enterprise-card p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-2.5">
+    <div className="space-y-5">
+      {/* Date Toolbar */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => setDate(shiftDate(date, -1))}
             className="btn-secondary p-2"
@@ -193,15 +176,12 @@ export function DailyRegisterPage({ user }) {
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <div className="relative">
-            <CalendarIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-            <input
-              type="date"
-              className="enterprise-input pl-9 w-44 font-medium tabular-nums"
-              value={date}
-              onChange={(e) => e.target.value && setDate(e.target.value)}
-            />
-          </div>
+          <input
+            type="date"
+            className="enterprise-input w-40 tabular-nums"
+            value={date}
+            onChange={(e) => e.target.value && setDate(e.target.value)}
+          />
           <button
             onClick={() => setDate(shiftDate(date, 1))}
             className="btn-secondary p-2"
@@ -211,155 +191,133 @@ export function DailyRegisterPage({ user }) {
           </button>
           <button
             onClick={() => setDate(getTodayIST())}
-            className="btn-secondary text-xs"
+            className="btn-secondary"
           >
-            Today (IST)
+            Today
           </button>
-          <div className="ml-1 text-sm font-semibold text-slate-800">
+          <span className="ml-1 text-xs font-medium text-slate-600">
             {formatDateDisplay(date)}
-          </div>
+            {data?.holiday
+              ? ` · Holiday: ${data.holiday.title}`
+              : data?.isSunday
+                ? ' · Sunday Weekly Off'
+                : ''}
+          </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {data?.isSunday && (
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700 ring-1 ring-slate-300">
-              Sunday Weekly Holiday
-            </span>
-          )}
-          {data?.holiday && (
-            <span className="rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 ring-1 ring-indigo-200">
-              Holiday: {data.holiday.title}
-            </span>
-          )}
-          <button
-            onClick={() =>
-              setAuditTarget({
-                date,
-                title: `Daily Register Audit — ${date}`,
-              })
-            }
-            className="btn-secondary text-xs"
-          >
-            <History className="h-3.5 w-3.5" />
-            Day Audit Log
-          </button>
-        </div>
+        <button
+          onClick={() =>
+            setAuditTarget({
+              date,
+              title: `Audit Log — ${date}`,
+            })
+          }
+          className="btn-secondary self-start lg:self-auto"
+        >
+          Audit Log
+        </button>
       </div>
 
-      {/* Summary Chips */}
+      {/* Compact Summary Strip */}
       {data?.summary && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
-          {[
-            ['Present', 'text-emerald-700 bg-emerald-50 border-emerald-200'],
-            ['Half Day', 'text-sky-700 bg-sky-50 border-sky-200'],
-            ['Leave', 'text-amber-800 bg-amber-50 border-amber-200'],
-            ['Absent', 'text-rose-700 bg-rose-50 border-rose-200'],
-            ['Weekly Off', 'text-slate-700 bg-slate-100 border-slate-200'],
-            ['Holiday', 'text-indigo-700 bg-indigo-50 border-indigo-200'],
-            ['Unmarked', 'text-slate-600 bg-white border-slate-200'],
-          ].map(([label, cls]) => (
-            <div
-              key={label}
-              className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between ${cls}`}
-            >
-              <span className="text-xs font-medium">{label}</span>
-              <span className="text-sm font-bold tabular-nums">
-                {data.summary[label] || 0}
-              </span>
-            </div>
-          ))}
+        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+          <span>
+            Present:{' '}
+            <strong className="text-emerald-700 tabular-nums">
+              {data.summary.Present || 0}
+            </strong>
+          </span>
+          <span className="text-slate-300">•</span>
+          <span>
+            Half Day:{' '}
+            <strong className="text-sky-700 tabular-nums">
+              {data.summary['Half Day'] || 0}
+            </strong>
+          </span>
+          <span className="text-slate-300">•</span>
+          <span>
+            Leave:{' '}
+            <strong className="text-amber-700 tabular-nums">
+              {data.summary.Leave || 0}
+            </strong>
+          </span>
+          <span className="text-slate-300">•</span>
+          <span>
+            Absent:{' '}
+            <strong className="text-rose-700 tabular-nums">
+              {data.summary.Absent || 0}
+            </strong>
+          </span>
+          <span className="text-slate-300">•</span>
+          <span>
+            Unmarked:{' '}
+            <strong className="text-slate-800 tabular-nums">
+              {data.summary.Unmarked || 0}
+            </strong>
+          </span>
         </div>
       )}
 
-      {/* Bulk Marking Bar (Admin Only) */}
-      {isAdmin && rows.length > 0 && (
+      {/* Contextual Bulk Action Bar (appears when rows are selected) */}
+      {isAdmin && selectedIds.length > 0 && (
         <form
           onSubmit={handleBulkApply}
-          className="enterprise-card p-4 bg-slate-50/70 border-slate-200"
+          className="enterprise-card p-3.5 bg-emerald-50/50 border-[#013220]/20 flex flex-wrap items-end gap-3"
         >
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="flex items-center gap-2 mr-2 self-center">
-              <CheckSquare className="h-4 w-4 text-[#013220]" />
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-700">
-                Bulk Action ({selectedIds.length} selected)
-              </span>
-            </div>
-
-            <div className="w-36">
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                Status
-              </label>
-              <select
-                className="enterprise-input py-1.5 text-xs"
-                value={bulkStatus}
-                onChange={(e) => setBulkStatus(e.target.value)}
-              >
-                {ATTENDANCE_STATUSES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {WORKING_STATUSES.has(bulkStatus) && (
-              <>
-                <div className="w-28">
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    IN (IST)
-                  </label>
-                  <input
-                    type="time"
-                    className="enterprise-input py-1.5 text-xs tabular-nums"
-                    value={bulkIn}
-                    onChange={(e) => setBulkIn(e.target.value)}
-                  />
-                </div>
-                <div className="w-28">
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    OUT (IST)
-                  </label>
-                  <input
-                    type="time"
-                    className="enterprise-input py-1.5 text-xs tabular-nums"
-                    value={bulkOut}
-                    onChange={(e) => setBulkOut(e.target.value)}
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="flex-1 min-w-[160px]">
-              <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                Remarks (Optional)
-              </label>
+          <span className="text-xs font-semibold text-[#013220] self-center mr-1">
+            {selectedIds.length} selected
+          </span>
+          <select
+            className="enterprise-input w-32 py-1.5 text-xs"
+            value={bulkStatus}
+            onChange={(e) => setBulkStatus(e.target.value)}
+          >
+            {ATTENDANCE_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          {WORKING_STATUSES.has(bulkStatus) && (
+            <>
               <input
-                type="text"
-                className="enterprise-input py-1.5 text-xs"
-                placeholder="e.g. Regular office attendance"
-                value={bulkRemarks}
-                onChange={(e) => setBulkRemarks(e.target.value)}
+                type="time"
+                className="enterprise-input w-28 py-1.5 text-xs tabular-nums"
+                value={bulkIn}
+                onChange={(e) => setBulkIn(e.target.value)}
               />
-            </div>
-
-            <button
-              type="submit"
-              disabled={selectedIds.length === 0 || bulkSaving}
-              className="btn-primary text-xs py-2"
-            >
-              {bulkSaving ? 'Applying...' : 'Apply to Selected'}
-            </button>
-          </div>
+              <input
+                type="time"
+                className="enterprise-input w-28 py-1.5 text-xs tabular-nums"
+                value={bulkOut}
+                onChange={(e) => setBulkOut(e.target.value)}
+              />
+            </>
+          )}
+          <input
+            type="text"
+            className="enterprise-input flex-1 min-w-[140px] py-1.5 text-xs"
+            placeholder="Remarks (optional)"
+            value={bulkRemarks}
+            onChange={(e) => setBulkRemarks(e.target.value)}
+          />
+          <button
+            type="submit"
+            disabled={bulkSaving}
+            className="btn-primary py-1.5"
+          >
+            {bulkSaving ? 'Applying...' : 'Apply'}
+          </button>
         </form>
       )}
 
       {bannerMsg && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-800">
           {bannerMsg}
         </div>
       )}
       {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-700">
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
           {error}
         </div>
       )}
@@ -367,19 +325,18 @@ export function DailyRegisterPage({ user }) {
       {/* Attendance Table */}
       <div className="enterprise-card overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-sm text-slate-500">
-            Loading daily register...
+          <div className="p-8 text-center text-xs text-slate-500">
+            Loading register...
           </div>
         ) : rows.length === 0 ? (
-          <div className="p-12 text-center text-sm text-slate-500">
-            No active employees found for this date. Add employees in Employee
-            Directory first.
+          <div className="p-10 text-center text-xs text-slate-500">
+            No active employees found. Add employees in Employees first.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-slate-100 text-[11px] font-medium uppercase text-slate-400">
                   {isAdmin && (
                     <th className="py-3 px-4 w-10">
                       <input
@@ -389,32 +346,32 @@ export function DailyRegisterPage({ user }) {
                         }
                         onChange={toggleSelectAll}
                         className="h-4 w-4 rounded border-slate-300 text-[#013220]"
-                        aria-label="Select all employees"
+                        aria-label="Select all"
                       />
                     </th>
                   )}
                   <th className="py-3 px-4">Employee</th>
                   <th className="py-3 px-4">Department</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">IN (IST)</th>
-                  <th className="py-3 px-4">OUT (IST)</th>
-                  <th className="py-3 px-4">Worked Hours</th>
+                  <th className="py-3 px-4">IN</th>
+                  <th className="py-3 px-4">OUT</th>
+                  <th className="py-3 px-4">Hours</th>
                   <th className="py-3 px-4">Remarks</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-100 text-xs">
                 {rows.map((row) => {
                   const checked = selectedIds.includes(row.employee_id);
                   return (
                     <tr
                       key={row.employee_id}
-                      className={`hover:bg-slate-50/80 ${
-                        checked ? 'bg-sky-50/40' : ''
+                      className={`hover:bg-slate-50/70 ${
+                        checked ? 'bg-emerald-50/30' : ''
                       }`}
                     >
                       {isAdmin && (
-                        <td className="py-3 px-4">
+                        <td className="py-2.5 px-4">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -424,57 +381,53 @@ export function DailyRegisterPage({ user }) {
                           />
                         </td>
                       )}
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">
+                      <td className="py-2.5 px-4">
+                        <span className="font-medium text-slate-900">
                           {row.full_name}
-                        </div>
-                        <div className="text-[11px] text-slate-500 tabular-nums">
+                        </span>
+                        <span className="ml-2 text-slate-400 tabular-nums">
                           {row.employee_code}
-                        </div>
+                        </span>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600">
+                      <td className="py-2.5 px-4 text-slate-600">
                         {row.department}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-2.5 px-4">
                         <StatusBadge status={row.status} size="xs" />
                       </td>
-                      <td className="py-3 px-4 text-xs font-medium tabular-nums text-slate-700">
+                      <td className="py-2.5 px-4 tabular-nums text-slate-700">
                         {row.in_time || '—'}
                       </td>
-                      <td className="py-3 px-4 text-xs font-medium tabular-nums text-slate-700">
+                      <td className="py-2.5 px-4 tabular-nums text-slate-700">
                         {row.out_time || '—'}
                       </td>
-                      <td className="py-3 px-4 text-xs font-semibold tabular-nums text-slate-800">
+                      <td className="py-2.5 px-4 font-medium tabular-nums text-slate-800">
                         {formatMinutes(row.worked_minutes)}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600 max-w-[200px] truncate">
+                      <td className="py-2.5 px-4 text-slate-500 max-w-[180px] truncate">
                         {row.remarks || '—'}
                       </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {isAdmin && (
-                            <button
-                              onClick={() => openEditModal(row)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
-                            >
-                              <Edit2 className="h-3 w-3" />
-                              Mark
-                            </button>
-                          )}
+                      <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
+                        {isAdmin && (
                           <button
-                            onClick={() =>
-                              setAuditTarget({
-                                employeeId: row.employee_id,
-                                date,
-                                title: `${row.employee_code} ${row.full_name} (${date})`,
-                              })
-                            }
-                            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 cursor-pointer"
-                            title="View audit history"
+                            onClick={() => openEditModal(row)}
+                            className="font-medium text-[#013220] hover:underline cursor-pointer"
                           >
-                            <History className="h-3.5 w-3.5" />
+                            Mark
                           </button>
-                        </div>
+                        )}
+                        <button
+                          onClick={() =>
+                            setAuditTarget({
+                              employeeId: row.employee_id,
+                              date,
+                              title: `${row.full_name} (${date})`,
+                            })
+                          }
+                          className="font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                        >
+                          History
+                        </button>
                       </td>
                     </tr>
                   );
@@ -485,22 +438,20 @@ export function DailyRegisterPage({ user }) {
         )}
       </div>
 
-      {/* Individual Mark / Edit Modal */}
+      {/* Mark / Edit Modal */}
       {editRow && isAdmin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md enterprise-card overflow-hidden">
-            <div className="flex items-center justify-between bg-[#013220] px-5 py-4 text-white">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
               <div>
-                <h3 className="text-sm font-semibold">
-                  Mark / Correct Attendance
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {editRow.full_name}
                 </h3>
-                <p className="text-xs text-slate-300">
-                  {editRow.employee_code} — {editRow.full_name} • {date}
-                </p>
+                <p className="text-xs text-slate-500 tabular-nums">{date}</p>
               </div>
               <button
                 onClick={() => setEditRow(null)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -514,8 +465,8 @@ export function DailyRegisterPage({ user }) {
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Attendance Status *
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Status
                 </label>
                 <select
                   className="enterprise-input"
@@ -533,10 +484,10 @@ export function DailyRegisterPage({ user }) {
               </div>
 
               {WORKING_STATUSES.has(editForm.status) && (
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Manual IN Time (IST)
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      IN Time (IST)
                     </label>
                     <input
                       type="time"
@@ -548,8 +499,8 @@ export function DailyRegisterPage({ user }) {
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">
-                      Manual OUT Time (IST)
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      OUT Time (IST)
                     </label>
                     <input
                       type="time"
@@ -564,13 +515,13 @@ export function DailyRegisterPage({ user }) {
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Remarks
                 </label>
                 <input
                   type="text"
                   className="enterprise-input"
-                  placeholder="Optional daily note"
+                  placeholder="Optional note"
                   value={editForm.remarks}
                   onChange={(e) =>
                     setEditForm({ ...editForm, remarks: e.target.value })
@@ -579,13 +530,13 @@ export function DailyRegisterPage({ user }) {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Audit Reason (Logged in History)
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Audit Reason
                 </label>
                 <input
                   type="text"
                   className="enterprise-input"
-                  placeholder="e.g. Verified manual sign-in sheet"
+                  placeholder="Optional reason for audit trail"
                   value={editForm.reason}
                   onChange={(e) =>
                     setEditForm({ ...editForm, reason: e.target.value })
@@ -593,7 +544,7 @@ export function DailyRegisterPage({ user }) {
                 />
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setEditRow(null)}
@@ -606,7 +557,7 @@ export function DailyRegisterPage({ user }) {
                   disabled={editSaving}
                   className="btn-primary"
                 >
-                  {editSaving ? 'Saving...' : 'Save Attendance'}
+                  {editSaving ? 'Saving...' : 'Save'}
                 </button>
               </div>
             </form>

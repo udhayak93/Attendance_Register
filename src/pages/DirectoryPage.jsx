@@ -1,13 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import {
-  UserPlus,
-  Search,
-  Edit3,
-  UserCheck,
-  UserMinus,
-  X,
-  ShieldAlert,
-} from 'lucide-react';
+import { Plus, Search, X } from 'lucide-react';
 import { api } from '../api.js';
 import { getTodayIST } from '../utils/ist.js';
 
@@ -115,78 +107,42 @@ export function DirectoryPage({ user }) {
   const atLimit = activeCount >= maxAllowed;
 
   return (
-    <div className="space-y-6">
-      {/* Header & Capacity Strip */}
-      <div className="enterprise-card p-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h2 className="text-base font-bold text-slate-900">
-              Workforce Roster
-            </h2>
-            <span
-              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
-                atLimit
-                  ? 'bg-amber-50 text-amber-800 ring-1 ring-amber-600/20'
-                  : 'bg-slate-100 text-slate-700'
-              }`}
-            >
-              {activeCount} / {maxAllowed} Active (&lt; 25 policy)
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-slate-500">
-            Employees are deactivated rather than deleted so historical
-            attendance records remain intact.
-          </p>
+    <div className="space-y-5">
+      {/* Top Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="text-xs text-slate-500">
+          <span className="font-semibold text-slate-900 tabular-nums">
+            {activeCount} / {maxAllowed}
+          </span>{' '}
+          active employees (below 25 limit)
         </div>
-
         {isAdmin && (
           <button
             onClick={openAddModal}
             disabled={atLimit}
-            className="btn-primary shrink-0"
-            title={
-              atLimit
-                ? `Maximum ${maxAllowed} active employees allowed`
-                : 'Add new employee'
-            }
+            className="btn-primary self-start sm:self-auto"
           >
-            <UserPlus className="h-4 w-4" />
+            <Plus className="h-4 w-4" />
             Add Employee
           </button>
         )}
       </div>
 
-      {atLimit && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-center gap-2">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" />
-          <span>
-            Active employee capacity ({maxAllowed}) reached. Business rules
-            require strictly below 25 active employees.
-          </span>
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
-          {error}
-        </div>
-      )}
-
-      {/* Filter Bar */}
-      <div className="enterprise-card p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+      {/* Filters */}
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
           <input
             type="text"
             className="enterprise-input pl-9"
-            placeholder="Search by code, name, or department..."
+            placeholder="Search name, code, or department..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
         </div>
 
         <select
-          className="enterprise-input sm:w-48"
+          className="enterprise-input sm:w-44"
           value={deptFilter}
           onChange={(e) => setDeptFilter(e.target.value)}
         >
@@ -198,7 +154,7 @@ export function DirectoryPage({ user }) {
           ))}
         </select>
 
-        <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 whitespace-nowrap cursor-pointer select-none px-1">
+        <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none whitespace-nowrap">
           <input
             type="checkbox"
             checked={includeInactive}
@@ -209,30 +165,29 @@ export function DirectoryPage({ user }) {
         </label>
       </div>
 
-      {/* Directory Table */}
+      {error && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+          {error}
+        </div>
+      )}
+
+      {/* Table */}
       <div className="enterprise-card overflow-hidden">
         {loading ? (
-          <div className="p-10 text-center text-sm text-slate-500">
-            Loading employee directory...
+          <div className="p-8 text-center text-xs text-slate-500">
+            Loading employees...
           </div>
         ) : employees.length === 0 ? (
-          <div className="p-12 text-center">
-            <p className="text-sm font-semibold text-slate-700">
-              No employees match your criteria
-            </p>
-            <p className="mt-1 text-xs text-slate-500">
-              {isAdmin
-                ? 'Click "Add Employee" to onboard your team members.'
-                : 'No employee profiles have been added yet.'}
-            </p>
+          <div className="p-10 text-center text-xs text-slate-500">
+            No employees found.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                <tr className="border-b border-slate-100 text-[11px] font-medium uppercase text-slate-400">
                   <th className="py-3 px-4">Code</th>
-                  <th className="py-3 px-4">Employee</th>
+                  <th className="py-3 px-4">Name</th>
                   <th className="py-3 px-4">Department</th>
                   <th className="py-3 px-4">Contact</th>
                   <th className="py-3 px-4">Join Date</th>
@@ -240,77 +195,60 @@ export function DirectoryPage({ user }) {
                   {isAdmin && <th className="py-3 px-4 text-right">Actions</th>}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
+              <tbody className="divide-y divide-slate-100 text-xs">
                 {employees.map((emp) => {
                   const active = emp.is_active === 1;
                   return (
                     <tr
                       key={emp.id}
-                      className={`hover:bg-slate-50/80 ${
-                        !active ? 'bg-slate-50/50 opacity-75' : ''
+                      className={`hover:bg-slate-50/70 ${
+                        !active ? 'opacity-65' : ''
                       }`}
                     >
-                      <td className="py-3 px-4 font-semibold text-xs text-[#013220] tabular-nums">
+                      <td className="py-3 px-4 font-semibold text-[#013220] tabular-nums">
                         {emp.employee_code}
                       </td>
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">
-                          {emp.full_name}
-                        </div>
+                      <td className="py-3 px-4 font-medium text-slate-900">
+                        {emp.full_name}
                       </td>
-                      <td className="py-3 px-4 text-xs font-medium text-slate-700">
+                      <td className="py-3 px-4 text-slate-600">
                         {emp.department}
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-600">
-                        <div>{emp.email || '—'}</div>
-                        <div className="text-[11px] text-slate-400 tabular-nums">
-                          {emp.phone || ''}
-                        </div>
+                      <td className="py-3 px-4 text-slate-500">
+                        {emp.email || emp.phone || '—'}
                       </td>
-                      <td className="py-3 px-4 text-xs tabular-nums text-slate-600">
+                      <td className="py-3 px-4 tabular-nums text-slate-500">
                         {emp.join_date}
                       </td>
                       <td className="py-3 px-4">
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${
+                          className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${
                             active
-                              ? 'bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-600/20'
-                              : 'bg-slate-100 text-slate-600 ring-1 ring-inset ring-slate-400/20'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-600'
                           }`}
                         >
                           {active ? 'Active' : 'Inactive'}
                         </span>
                       </td>
                       {isAdmin && (
-                        <td className="py-3 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              onClick={() => openEditModal(emp)}
-                              className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
-                              title="Edit employee"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              onClick={() => handleToggleStatus(emp)}
-                              className={`rounded-lg border p-1.5 cursor-pointer ${
-                                active
-                                  ? 'border-rose-200 text-rose-600 hover:bg-rose-50'
-                                  : 'border-emerald-200 text-emerald-600 hover:bg-emerald-50'
-                              }`}
-                              title={
-                                active
-                                  ? 'Deactivate (preserves history)'
-                                  : 'Reactivate employee'
-                              }
-                            >
-                              {active ? (
-                                <UserMinus className="h-3.5 w-3.5" />
-                              ) : (
-                                <UserCheck className="h-3.5 w-3.5" />
-                              )}
-                            </button>
-                          </div>
+                        <td className="py-3 px-4 text-right space-x-2 whitespace-nowrap">
+                          <button
+                            onClick={() => openEditModal(emp)}
+                            className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => handleToggleStatus(emp)}
+                            className={`text-xs font-medium cursor-pointer ${
+                              active
+                                ? 'text-rose-600 hover:text-rose-800'
+                                : 'text-emerald-700 hover:text-emerald-900'
+                            }`}
+                          >
+                            {active ? 'Deactivate' : 'Activate'}
+                          </button>
                         </td>
                       )}
                     </tr>
@@ -322,19 +260,19 @@ export function DirectoryPage({ user }) {
         )}
       </div>
 
-      {/* Add / Edit Modal (Admin only) */}
+      {/* Add / Edit Modal */}
       {modalOpen && isAdmin && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[1px]">
-          <div className="w-full max-w-lg enterprise-card overflow-hidden">
-            <div className="flex items-center justify-between bg-[#013220] px-5 py-4 text-white">
-              <h3 className="text-sm font-semibold">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md enterprise-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h3 className="text-sm font-semibold text-slate-900">
                 {editingEmployee
-                  ? `Edit Employee (${editingEmployee.employee_code})`
-                  : 'Add New Employee'}
+                  ? `Edit ${editingEmployee.full_name}`
+                  : 'Add Employee'}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -348,7 +286,7 @@ export function DirectoryPage({ user }) {
               )}
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-700 mb-1">
                   Full Name *
                 </label>
                 <input
@@ -363,9 +301,9 @@ export function DirectoryPage({ user }) {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
                     Department (Optional)
                   </label>
                   <input
@@ -379,13 +317,13 @@ export function DirectoryPage({ user }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Employee Code (Optional)
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Code (Optional)
                   </label>
                   <input
                     type="text"
                     className="enterprise-input uppercase"
-                    placeholder="Auto-generated if blank"
+                    placeholder="Auto if blank"
                     value={form.employee_code}
                     onChange={(e) =>
                       setForm({ ...form, employee_code: e.target.value })
@@ -394,10 +332,10 @@ export function DirectoryPage({ user }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Join Date (Optional)
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Join Date
                   </label>
                   <input
                     type="date"
@@ -409,32 +347,32 @@ export function DirectoryPage({ user }) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Email (Optional)
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Email
                   </label>
                   <input
                     type="email"
                     className="enterprise-input"
-                    placeholder="name@vaikunthan.com"
+                    placeholder="Optional"
                     value={form.email}
                     onChange={(e) => setForm({ ...form, email: e.target.value })}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Phone (Optional)
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Phone
                   </label>
                   <input
                     type="text"
                     className="enterprise-input"
-                    placeholder="+91 98..."
+                    placeholder="Optional"
                     value={form.phone}
                     onChange={(e) => setForm({ ...form, phone: e.target.value })}
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
@@ -446,7 +384,7 @@ export function DirectoryPage({ user }) {
                   {saving
                     ? 'Saving...'
                     : editingEmployee
-                      ? 'Save Changes'
+                      ? 'Save'
                       : 'Add Employee'}
                 </button>
               </div>

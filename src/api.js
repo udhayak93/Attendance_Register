@@ -28,6 +28,7 @@ async function request(url, options = {}) {
 }
 
 export const api = {
+  getSession: () => request('/api/auth/session'),
   getAuthStatus: () => request('/api/auth/status'),
   setupAdmin: (payload) =>
     request('/api/auth/setup', { method: 'POST', body: JSON.stringify(payload) }),

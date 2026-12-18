@@ -6,12 +6,14 @@ import {
   buildAuthMiddleware,
   clearSessionCookie,
   createSessionPayload,
+  extractTokenFromRequest,
   getSessionSecret,
   hashPassword,
   requireAdmin,
   setSessionCookie,
   signToken,
   verifyPassword,
+  verifyToken,
 } from './auth.js';
 import {
   computeWorkedMinutes,
@@ -86,12 +88,63 @@ export function createApp(options = {}) {
   // AUTHENTICATION (No public registration; strictly 1 Admin + optional HR)
   // =========================================================================
 
+  // Combined boot endpoint (single round-trip for auth status + active user)
+  app.get('/api/auth/session', async (req, res, next) => {
+    try {
+      const token = extractTokenFromRequest(req);
+      const payload = verifyToken(token, secret);
+
+      const [admin, settings, candidateUser] = await Promise.all([
+        db.get("SELECT id FROM users WHERE role = 'ADMIN'"),
+        db.get(
+          'SELECT company_name, timezone, hr_viewer_enabled FROM company_settings WHERE id = 1'
+        ),
+        payload
+          ? db.get(
+              'SELECT id, username, full_name, email, role, is_enabled, token_version FROM users WHERE id = ?',
+              [payload.sub]
+            )
+          : Promise.resolve(null),
+      ]);
+
+      let activeUser = null;
+      if (
+        candidateUser &&
+        candidateUser.is_enabled === 1 &&
+        candidateUser.token_version === payload.tv &&
+        (candidateUser.role !== 'HR_VIEWER' ||
+          settings?.hr_viewer_enabled === 1)
+      ) {
+        activeUser = {
+          id: candidateUser.id,
+          username: candidateUser.username,
+          full_name: candidateUser.full_name,
+          email: candidateUser.email,
+          role: candidateUser.role,
+        };
+      }
+
+      res.json({
+        databaseConfigured: true,
+        initialized: Boolean(admin),
+        companyName: settings?.company_name || 'VAIKUNTHAN PVT LTD',
+        timezone: settings?.timezone || 'Asia/Kolkata',
+        hrViewerEnabled: settings?.hr_viewer_enabled === 1,
+        user: activeUser,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
   app.get('/api/auth/status', async (_req, res, next) => {
     try {
-      const admin = await db.get("SELECT id FROM users WHERE role = 'ADMIN'");
-      const settings = await db.get(
-        'SELECT company_name, timezone, hr_viewer_enabled FROM company_settings WHERE id = 1'
-      );
+      const [admin, settings] = await Promise.all([
+        db.get("SELECT id FROM users WHERE role = 'ADMIN'"),
+        db.get(
+          'SELECT company_name, timezone, hr_viewer_enabled FROM company_settings WHERE id = 1'
+        ),
+      ]);
       res.json({
         databaseConfigured: true,
         initialized: Boolean(admin),
@@ -300,20 +353,60 @@ export function createApp(options = {}) {
     try {
       const today = getTodayIST();
       const isSunday = isSundayIST(today);
-      const holiday = await db.get(
-        'SELECT * FROM holidays WHERE holiday_date = ?',
-        [today]
-      );
+      const [ty, tm, td] = today.split('-').map(Number);
+      const startDt = new Date(Date.UTC(ty, tm - 1, td));
+      startDt.setUTCDate(startDt.getUTCDate() - 13);
+      const startStr = `${startDt.getUTCFullYear()}-${String(
+        startDt.getUTCMonth() + 1
+      ).padStart(2, '0')}-${String(startDt.getUTCDate()).padStart(2, '0')}`;
+      const trendDates = enumerateDates(startStr, today);
 
-      const activeEmployees = await db.all(
-        'SELECT id, employee_code, full_name, designation, department FROM employees WHERE is_active = 1 ORDER BY employee_code ASC'
-      );
+      const [
+        holiday,
+        activeEmployees,
+        todayRecords,
+        trendRows,
+        holidaysRange,
+        pendingRow,
+        recentAudits,
+        upcomingHolidays,
+      ] = await Promise.all([
+        db.get('SELECT * FROM holidays WHERE holiday_date = ?', [today]),
+        db.all(
+          'SELECT id, employee_code, full_name, department FROM employees WHERE is_active = 1 ORDER BY employee_code ASC'
+        ),
+        db.all(
+          'SELECT * FROM attendance_records WHERE attendance_date = ?',
+          [today]
+        ),
+        db.all(
+          `SELECT attendance_date, status, COUNT(*) as cnt
+           FROM attendance_records
+           WHERE attendance_date BETWEEN ? AND ?
+           GROUP BY attendance_date, status`,
+          [startStr, today]
+        ),
+        db.all(
+          'SELECT holiday_date, title FROM holidays WHERE holiday_date BETWEEN ? AND ?',
+          [startStr, today]
+        ),
+        db.get(
+          "SELECT COUNT(*) as cnt FROM leave_requests WHERE status = 'Pending'"
+        ),
+        db.all(
+          `SELECT a.*, e.employee_code, e.full_name as employee_name
+           FROM attendance_audit_logs a
+           JOIN employees e ON e.id = a.employee_id
+           ORDER BY a.id DESC
+           LIMIT 8`
+        ),
+        db.all(
+          'SELECT * FROM holidays WHERE holiday_date >= ? ORDER BY holiday_date ASC LIMIT 5',
+          [today]
+        ),
+      ]);
+
       const totalActive = activeEmployees.length;
-
-      const todayRecords = await db.all(
-        'SELECT * FROM attendance_records WHERE attendance_date = ?',
-        [today]
-      );
       const recordMap = new Map(todayRecords.map((r) => [r.employee_id, r]));
 
       const counts = {
@@ -345,27 +438,6 @@ export function createApp(options = {}) {
         };
       });
 
-      // 14-day attendance trend ending today (IST)
-      const [ty, tm, td] = today.split('-').map(Number);
-      const startDt = new Date(Date.UTC(ty, tm - 1, td));
-      startDt.setUTCDate(startDt.getUTCDate() - 13);
-      const startStr = `${startDt.getUTCFullYear()}-${String(
-        startDt.getUTCMonth() + 1
-      ).padStart(2, '0')}-${String(startDt.getUTCDate()).padStart(2, '0')}`;
-      const trendDates = enumerateDates(startStr, today);
-
-      const trendRows = await db.all(
-        `SELECT attendance_date, status, COUNT(*) as cnt
-         FROM attendance_records
-         WHERE attendance_date BETWEEN ? AND ?
-         GROUP BY attendance_date, status`,
-        [startStr, today]
-      );
-
-      const holidaysRange = await db.all(
-        'SELECT holiday_date, title FROM holidays WHERE holiday_date BETWEEN ? AND ?',
-        [startStr, today]
-      );
       const holidaySet = new Set(holidaysRange.map((h) => h.holiday_date));
 
       const trendMap = new Map();
@@ -391,23 +463,7 @@ export function createApp(options = {}) {
         };
       });
 
-      const pendingRow = await db.get(
-        "SELECT COUNT(*) as cnt FROM leave_requests WHERE status = 'Pending'"
-      );
       const pendingLeaves = Number(pendingRow?.cnt || 0);
-
-      const recentAudits = await db.all(
-        `SELECT a.*, e.employee_code, e.full_name as employee_name
-         FROM attendance_audit_logs a
-         JOIN employees e ON e.id = a.employee_id
-         ORDER BY a.id DESC
-         LIMIT 10`
-      );
-
-      const upcomingHolidays = await db.all(
-        'SELECT * FROM holidays WHERE holiday_date >= ? ORDER BY holiday_date ASC LIMIT 5',
-        [today]
-      );
 
       res.json({
         today,
@@ -455,14 +511,14 @@ export function createApp(options = {}) {
       }
       sql += ' ORDER BY is_active DESC, employee_code ASC';
 
-      const employees = await db.all(sql, params);
-      const activeRow = await db.get(
-        'SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1'
-      );
+      const [employees, activeRow, deptRows] = await Promise.all([
+        db.all(sql, params),
+        db.get('SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1'),
+        db.all(
+          'SELECT DISTINCT department FROM employees ORDER BY department ASC'
+        ),
+      ]);
       const activeCount = Number(activeRow?.cnt || 0);
-      const deptRows = await db.all(
-        'SELECT DISTINCT department FROM employees ORDER BY department ASC'
-      );
 
       res.json({
         employees,
@@ -812,27 +868,25 @@ export function createApp(options = {}) {
       }
 
       const isSunday = isSundayIST(date);
-      const holiday = await db.get(
-        'SELECT * FROM holidays WHERE holiday_date = ?',
-        [date]
-      );
-
-      const employees = await db.all(
-        `SELECT e.*,
-                ar.id as record_id,
-                ar.status as recorded_status,
-                ar.in_time,
-                ar.out_time,
-                ar.worked_minutes,
-                ar.remarks,
-                ar.updated_at as record_updated_at
-         FROM employees e
-         LEFT JOIN attendance_records ar
-           ON ar.employee_id = e.id AND ar.attendance_date = ?
-         WHERE e.is_active = 1 OR ar.id IS NOT NULL
-         ORDER BY e.is_active DESC, e.employee_code ASC`,
-        [date]
-      );
+      const [holiday, employees] = await Promise.all([
+        db.get('SELECT * FROM holidays WHERE holiday_date = ?', [date]),
+        db.all(
+          `SELECT e.*,
+                  ar.id as record_id,
+                  ar.status as recorded_status,
+                  ar.in_time,
+                  ar.out_time,
+                  ar.worked_minutes,
+                  ar.remarks,
+                  ar.updated_at as record_updated_at
+           FROM employees e
+           LEFT JOIN attendance_records ar
+             ON ar.employee_id = e.id AND ar.attendance_date = ?
+           WHERE e.is_active = 1 OR ar.id IS NOT NULL
+           ORDER BY e.is_active DESC, e.employee_code ASC`,
+          [date]
+        ),
+      ]);
 
       const rows = employees.map((row) => {
         const defaultStatus = holiday
@@ -1070,27 +1124,27 @@ export function createApp(options = {}) {
       const startDate = dates[0];
       const endDate = dates[dates.length - 1];
 
-      const holidays = await db.all(
-        'SELECT * FROM holidays WHERE holiday_date BETWEEN ? AND ?',
-        [startDate, endDate]
-      );
+      const [holidays, employees, records] = await Promise.all([
+        db.all(
+          'SELECT * FROM holidays WHERE holiday_date BETWEEN ? AND ?',
+          [startDate, endDate]
+        ),
+        db.all(
+          `SELECT DISTINCT e.*
+           FROM employees e
+           LEFT JOIN attendance_records ar
+             ON ar.employee_id = e.id AND ar.attendance_date BETWEEN ? AND ?
+           WHERE e.is_active = 1 OR ar.id IS NOT NULL
+           ORDER BY e.is_active DESC, e.employee_code ASC`,
+          [startDate, endDate]
+        ),
+        db.all(
+          'SELECT * FROM attendance_records WHERE attendance_date BETWEEN ? AND ?',
+          [startDate, endDate]
+        ),
+      ]);
       const holidayMap = Object.fromEntries(
         holidays.map((h) => [h.holiday_date, h])
-      );
-
-      const employees = await db.all(
-        `SELECT DISTINCT e.*
-         FROM employees e
-         LEFT JOIN attendance_records ar
-           ON ar.employee_id = e.id AND ar.attendance_date BETWEEN ? AND ?
-         WHERE e.is_active = 1 OR ar.id IS NOT NULL
-         ORDER BY e.is_active DESC, e.employee_code ASC`,
-        [startDate, endDate]
-      );
-
-      const records = await db.all(
-        'SELECT * FROM attendance_records WHERE attendance_date BETWEEN ? AND ?',
-        [startDate, endDate]
       );
 
       const recordByEmpDate = {};
@@ -1595,18 +1649,16 @@ export function createApp(options = {}) {
 
   app.get('/api/settings', requireAuth, async (_req, res, next) => {
     try {
-      const settings = await db.get(
-        'SELECT * FROM company_settings WHERE id = 1'
-      );
-      const admin = await db.get(
-        "SELECT id, username, full_name, email, created_at FROM users WHERE role = 'ADMIN'"
-      );
-      const hrViewer = await db.get(
-        "SELECT id, username, full_name, email, is_enabled, updated_at FROM users WHERE role = 'HR_VIEWER'"
-      );
-      const holidays = await db.all(
-        'SELECT * FROM holidays ORDER BY holiday_date ASC'
-      );
+      const [settings, admin, hrViewer, holidays] = await Promise.all([
+        db.get('SELECT * FROM company_settings WHERE id = 1'),
+        db.get(
+          "SELECT id, username, full_name, email, created_at FROM users WHERE role = 'ADMIN'"
+        ),
+        db.get(
+          "SELECT id, username, full_name, email, is_enabled, updated_at FROM users WHERE role = 'HR_VIEWER'"
+        ),
+        db.all('SELECT * FROM holidays ORDER BY holiday_date ASC'),
+      ]);
 
       res.json({
         settings,

@@ -1,15 +1,42 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { AuthScreen } from './components/AuthScreen.jsx';
 import { BrandMark } from './components/BrandLogo.jsx';
 import { Layout } from './components/Layout.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
-import { DirectoryPage } from './pages/DirectoryPage.jsx';
-import { DailyRegisterPage } from './pages/DailyRegisterPage.jsx';
-import { MonthlyCalendarPage } from './pages/MonthlyCalendarPage.jsx';
-import { LeaveManagementPage } from './pages/LeaveManagementPage.jsx';
-import { ReportsPage } from './pages/ReportsPage.jsx';
-import { SettingsPage } from './pages/SettingsPage.jsx';
+
+const DirectoryPage = lazy(() =>
+  import('./pages/DirectoryPage.jsx').then((m) => ({ default: m.DirectoryPage }))
+);
+const DailyRegisterPage = lazy(() =>
+  import('./pages/DailyRegisterPage.jsx').then((m) => ({
+    default: m.DailyRegisterPage,
+  }))
+);
+const MonthlyCalendarPage = lazy(() =>
+  import('./pages/MonthlyCalendarPage.jsx').then((m) => ({
+    default: m.MonthlyCalendarPage,
+  }))
+);
+const LeaveManagementPage = lazy(() =>
+  import('./pages/LeaveManagementPage.jsx').then((m) => ({
+    default: m.LeaveManagementPage,
+  }))
+);
+const ReportsPage = lazy(() =>
+  import('./pages/ReportsPage.jsx').then((m) => ({ default: m.ReportsPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage.jsx').then((m) => ({ default: m.SettingsPage }))
+);
+
+function PageLoader() {
+  return (
+    <div className="enterprise-card p-8 text-center text-xs text-slate-500">
+      Loading...
+    </div>
+  );
+}
 
 export function App() {
   const [booting, setBooting] = useState(true);
@@ -22,18 +49,14 @@ export function App() {
     setBooting(true);
     setBootError('');
     try {
-      const status = await api.getAuthStatus();
-      setAuthStatus(status);
-      if (status.initialized) {
-        try {
-          const me = await api.me();
-          setUser(me.user);
-        } catch {
-          setUser(null);
-        }
-      } else {
-        setUser(null);
-      }
+      const session = await api.getSession();
+      setAuthStatus({
+        initialized: session.initialized,
+        companyName: session.companyName,
+        timezone: session.timezone,
+        hrViewerEnabled: session.hrViewerEnabled,
+      });
+      setUser(session.user || null);
     } catch (err) {
       setBootError(err.message || 'Unable to connect to backend service');
     } finally {
@@ -48,20 +71,22 @@ export function App() {
   const handleLogout = async () => {
     await api.logout();
     setUser(null);
-    const status = await api.getAuthStatus();
-    setAuthStatus(status);
+    const session = await api.getSession();
+    setAuthStatus({
+      initialized: session.initialized,
+      companyName: session.companyName,
+      timezone: session.timezone,
+      hrViewerEnabled: session.hrViewerEnabled,
+    });
   };
 
   if (booting) {
     return (
-      <div className="min-h-screen bg-[#013220] flex items-center justify-center text-white">
-        <div className="text-center space-y-3 flex flex-col items-center">
-          <BrandMark size="lg" variant="light" />
-          <div className="text-sm font-bold tracking-wider uppercase text-emerald-300">
+      <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <BrandMark size="md" variant="dark" />
+          <div className="text-xs font-medium text-slate-500">
             VAIKUNTHAN PVT LTD
-          </div>
-          <div className="text-xs text-slate-300">
-            Initializing Attendance Register...
           </div>
         </div>
       </div>
@@ -70,33 +95,16 @@ export function App() {
 
   if (bootError) {
     return (
-      <div className="min-h-screen bg-[#F3F5F8] flex items-center justify-center p-6">
-        <div className="max-w-lg w-full enterprise-card p-7 space-y-4">
-          <div className="inline-flex rounded-lg bg-[#013220] px-3 py-1 text-xs font-semibold text-white">
-            VAIKUNTHAN PVT LTD — Deployment Setup
+      <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center p-6">
+        <div className="max-w-md w-full enterprise-card p-6 space-y-4">
+          <div className="text-xs font-semibold uppercase tracking-wide text-[#013220]">
+            VAIKUNTHAN PVT LTD
           </div>
-          <h1 className="text-lg font-bold text-slate-900">
+          <h1 className="text-lg font-semibold text-slate-900">
             Database Configuration Required
           </h1>
-          <p className="text-sm text-slate-600 leading-relaxed">
-            {bootError}
-          </p>
-          <div className="rounded-lg bg-slate-50 border border-slate-200 p-3.5 text-xs text-slate-700 space-y-1.5">
-            <div className="font-semibold text-slate-900">
-              How to complete setup on Vercel:
-            </div>
-            <div>
-              1. Open your Vercel project → <strong>Storage</strong> → attach
-              a <strong>Neon / Prisma Postgres</strong> or{' '}
-              <strong>Turso</strong> database.
-            </div>
-            <div>
-              2. Redeploy the project so{' '}
-              <code className="font-mono">DATABASE_URL</code> (or{' '}
-              <code className="font-mono">TURSO_DATABASE_URL</code>) is active.
-            </div>
-          </div>
-          <button onClick={bootstrap} className="btn-primary text-xs">
+          <p className="text-sm text-slate-600 leading-relaxed">{bootError}</p>
+          <button onClick={bootstrap} className="btn-primary">
             Retry Connection
           </button>
         </div>
@@ -111,7 +119,6 @@ export function App() {
         onSuccess={(loggedInUser) => {
           setUser(loggedInUser);
           setActivePage('dashboard');
-          api.getAuthStatus().then(setAuthStatus).catch(() => {});
         }}
       />
     );
@@ -146,7 +153,7 @@ export function App() {
       companyName={authStatus?.companyName}
       onLogout={handleLogout}
     >
-      {renderPage()}
+      <Suspense fallback={<PageLoader />}>{renderPage()}</Suspense>
     </Layout>
   );
 }
