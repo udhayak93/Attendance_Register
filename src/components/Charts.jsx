@@ -170,22 +170,22 @@ export function StatusDistributionBar({ counts = {}, total = 0 }) {
         })}
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
         {items.map((item) => {
           const val = counts[item.key] || 0;
           const pct = total > 0 ? Math.round((val / total) * 100) : 0;
           return (
             <div
               key={item.key}
-              className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2"
+              className="flex items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-1.5"
             >
-              <div className="flex items-center gap-2">
-                <span className={`h-2.5 w-2.5 rounded-full ${item.color}`} />
-                <span className="text-xs font-medium text-slate-700">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${item.color}`} />
+                <span className="truncate text-xs font-medium text-slate-700">
                   {item.key}
                 </span>
               </div>
-              <div className="text-xs font-semibold tabular-nums text-slate-900">
+              <div className="shrink-0 whitespace-nowrap text-xs font-semibold tabular-nums text-slate-900">
                 {val}{' '}
                 <span className="text-[11px] font-normal text-slate-400">
                   ({pct}%)
