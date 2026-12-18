@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Search, Trash2, X } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2, UserCheck, UserX, X } from 'lucide-react';
 import { api } from '../api.js';
 import { getTodayIST } from '../utils/ist.js';
 
@@ -278,22 +278,38 @@ export function DirectoryPage({ user }) {
                       </td>
                       {isAdmin && (
                         <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-2">
+                          <div className="inline-flex items-center gap-1">
                             <button
                               onClick={() => openEditModal(emp)}
-                              className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                              className="rounded-md p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
+                              title={`Edit ${emp.full_name}`}
+                              aria-label={`Edit ${emp.full_name}`}
                             >
-                              Edit
+                              <Pencil className="h-4 w-4" />
                             </button>
                             <button
                               onClick={() => handleToggleStatus(emp)}
-                              className={`text-xs font-medium cursor-pointer ${
+                              className={`rounded-md p-1.5 cursor-pointer ${
                                 active
-                                  ? 'text-amber-700 hover:text-amber-900'
-                                  : 'text-emerald-700 hover:text-emerald-900'
+                                  ? 'text-amber-600 hover:bg-amber-50 hover:text-amber-800'
+                                  : 'text-emerald-600 hover:bg-emerald-50 hover:text-emerald-800'
                               }`}
+                              title={
+                                active
+                                  ? `Deactivate ${emp.full_name}`
+                                  : `Activate ${emp.full_name}`
+                              }
+                              aria-label={
+                                active
+                                  ? `Deactivate ${emp.full_name}`
+                                  : `Activate ${emp.full_name}`
+                              }
                             >
-                              {active ? 'Deactivate' : 'Activate'}
+                              {active ? (
+                                <UserX className="h-4 w-4" />
+                              ) : (
+                                <UserCheck className="h-4 w-4" />
+                              )}
                             </button>
                             <button
                               onClick={() => openDeleteModal(emp)}
