@@ -58,6 +58,15 @@ export function DailyRegisterPage({ user }) {
   const [auditTarget, setAuditTarget] = useState(null);
   const [unmarkAllOpen, setUnmarkAllOpen] = useState(false);
   const [unmarkAllSaving, setUnmarkAllSaving] = useState(false);
+  const [markAllOpen, setMarkAllOpen] = useState(false);
+  const [markAllForm, setMarkAllForm] = useState({
+    status: 'Present',
+    in_time: '09:30',
+    out_time: '18:30',
+    remarks: '',
+  });
+  const [markAllSaving, setMarkAllSaving] = useState(false);
+  const [markAllError, setMarkAllError] = useState('');
 
   const loadDaily = useCallback(async () => {
     setLoading(true);
@@ -185,6 +194,54 @@ export function DailyRegisterPage({ user }) {
     }
   };
 
+  const openMarkAllModal = () => {
+    const defaultStatus = data?.holiday
+      ? 'Holiday'
+      : data?.isSunday
+        ? 'Weekly Off'
+        : 'Present';
+    setMarkAllForm({
+      status: defaultStatus,
+      in_time: WORKING_STATUSES.has(defaultStatus) ? '09:30' : '',
+      out_time: WORKING_STATUSES.has(defaultStatus) ? '18:30' : '',
+      remarks: '',
+    });
+    setMarkAllError('');
+    setMarkAllOpen(true);
+  };
+
+  const handleMarkAll = async (e) => {
+    e.preventDefault();
+    if (rows.length === 0) return;
+    setMarkAllError('');
+    setBannerMsg('');
+    setMarkAllSaving(true);
+    try {
+      const res = await api.bulkMarkAttendance({
+        employee_ids: rows.map((r) => r.employee_id),
+        attendance_date: date,
+        status: markAllForm.status,
+        in_time: WORKING_STATUSES.has(markAllForm.status)
+          ? markAllForm.in_time || null
+          : null,
+        out_time: WORKING_STATUSES.has(markAllForm.status)
+          ? markAllForm.out_time || null
+          : null,
+        remarks: markAllForm.remarks,
+        reason: `Mark all (${rows.length}) as ${markAllForm.status}`,
+      });
+      setMarkAllOpen(false);
+      setBannerMsg(
+        `Marked all ${res.updatedCount} employee(s) as ${markAllForm.status} for ${date}.`
+      );
+      await loadDaily();
+    } catch (err) {
+      setMarkAllError(err.message);
+    } finally {
+      setMarkAllSaving(false);
+    }
+  };
+
   const handleUnmarkAll = async () => {
     if (markedRows.length === 0) return;
     setError('');
@@ -250,7 +307,12 @@ export function DailyRegisterPage({ user }) {
           </span>
         </div>
 
-        <div className="flex items-center gap-2 self-start lg:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          {isAdmin && rows.length > 0 && (
+            <button onClick={openMarkAllModal} className="btn-primary">
+              Mark All ({rows.length})
+            </button>
+          )}
           {isAdmin && markedRows.length > 0 && (
             <button
               onClick={() => setUnmarkAllOpen(true)}
@@ -621,6 +683,134 @@ export function DailyRegisterPage({ user }) {
                   className="btn-primary"
                 >
                   {editSaving ? 'Saving...' : 'Save'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Mark All Modal */}
+      {markAllOpen && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md enterprise-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  Mark All ({rows.length} Employees)
+                </h3>
+                <p className="text-xs text-slate-500 tabular-nums">{date}</p>
+              </div>
+              <button
+                onClick={() => setMarkAllOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleMarkAll} className="p-5 space-y-4">
+              {markAllError && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+                  {markAllError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Status
+                </label>
+                <select
+                  className="enterprise-input"
+                  value={markAllForm.status}
+                  onChange={(e) => {
+                    const nextStatus = e.target.value;
+                    setMarkAllForm({
+                      ...markAllForm,
+                      status: nextStatus,
+                      in_time: WORKING_STATUSES.has(nextStatus)
+                        ? markAllForm.in_time || '09:30'
+                        : '',
+                      out_time: WORKING_STATUSES.has(nextStatus)
+                        ? markAllForm.out_time || '18:30'
+                        : '',
+                    });
+                  }}
+                >
+                  {ATTENDANCE_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {WORKING_STATUSES.has(markAllForm.status) && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      IN Time (IST)
+                    </label>
+                    <input
+                      type="time"
+                      className="enterprise-input tabular-nums"
+                      value={markAllForm.in_time}
+                      onChange={(e) =>
+                        setMarkAllForm({
+                          ...markAllForm,
+                          in_time: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      OUT Time (IST)
+                    </label>
+                    <input
+                      type="time"
+                      className="enterprise-input tabular-nums"
+                      value={markAllForm.out_time}
+                      onChange={(e) =>
+                        setMarkAllForm({
+                          ...markAllForm,
+                          out_time: e.target.value,
+                        })
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Remarks (Optional)
+                </label>
+                <input
+                  type="text"
+                  className="enterprise-input"
+                  placeholder="Optional note for all employees"
+                  value={markAllForm.remarks}
+                  onChange={(e) =>
+                    setMarkAllForm({ ...markAllForm, remarks: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setMarkAllOpen(false)}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={markAllSaving}
+                  className="btn-primary"
+                >
+                  {markAllSaving ? 'Applying...' : 'Apply to All'}
                 </button>
               </div>
             </form>
