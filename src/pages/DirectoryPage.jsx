@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { Plus, Search, Trash2, X } from 'lucide-react';
 import { api } from '../api.js';
 import { getTodayIST } from '../utils/ist.js';
 
@@ -277,29 +277,33 @@ export function DirectoryPage({ user }) {
                         </span>
                       </td>
                       {isAdmin && (
-                        <td className="py-3 px-4 text-right space-x-3 whitespace-nowrap">
-                          <button
-                            onClick={() => openEditModal(emp)}
-                            className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                          <button
-                            onClick={() => handleToggleStatus(emp)}
-                            className={`text-xs font-medium cursor-pointer ${
-                              active
-                                ? 'text-amber-700 hover:text-amber-900'
-                                : 'text-emerald-700 hover:text-emerald-900'
-                            }`}
-                          >
-                            {active ? 'Deactivate' : 'Activate'}
-                          </button>
-                          <button
-                            onClick={() => openDeleteModal(emp)}
-                            className="text-xs font-medium text-rose-600 hover:text-rose-800 cursor-pointer"
-                          >
-                            Delete
-                          </button>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              onClick={() => openEditModal(emp)}
+                              className="text-xs font-medium text-slate-600 hover:text-slate-900 cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              onClick={() => handleToggleStatus(emp)}
+                              className={`text-xs font-medium cursor-pointer ${
+                                active
+                                  ? 'text-amber-700 hover:text-amber-900'
+                                  : 'text-emerald-700 hover:text-emerald-900'
+                              }`}
+                            >
+                              {active ? 'Deactivate' : 'Activate'}
+                            </button>
+                            <button
+                              onClick={() => openDeleteModal(emp)}
+                              className="rounded-md p-1.5 text-rose-600 hover:bg-rose-50 hover:text-rose-700 cursor-pointer"
+                              title={`Delete ${emp.full_name}`}
+                              aria-label={`Delete ${emp.full_name}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </td>
                       )}
                     </tr>

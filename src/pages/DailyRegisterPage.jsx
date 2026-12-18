@@ -56,6 +56,8 @@ export function DailyRegisterPage({ user }) {
   const [editError, setEditError] = useState('');
 
   const [auditTarget, setAuditTarget] = useState(null);
+  const [unmarkAllOpen, setUnmarkAllOpen] = useState(false);
+  const [unmarkAllSaving, setUnmarkAllSaving] = useState(false);
 
   const loadDaily = useCallback(async () => {
     setLoading(true);
@@ -76,6 +78,7 @@ export function DailyRegisterPage({ user }) {
   }, [loadDaily]);
 
   const rows = data?.rows || [];
+  const markedRows = rows.filter((r) => r.is_marked);
 
   const toggleSelectAll = () => {
     if (selectedIds.length === rows.length) setSelectedIds([]);
@@ -182,6 +185,30 @@ export function DailyRegisterPage({ user }) {
     }
   };
 
+  const handleUnmarkAll = async () => {
+    if (markedRows.length === 0) return;
+    setError('');
+    setBannerMsg('');
+    setUnmarkAllSaving(true);
+    try {
+      const res = await api.bulkMarkAttendance({
+        employee_ids: markedRows.map((r) => r.employee_id),
+        attendance_date: date,
+        status: 'Unmarked',
+        reason: `Unmarked all (${markedRows.length}) for ${date}`,
+      });
+      setUnmarkAllOpen(false);
+      setBannerMsg(
+        `Unmarked all ${res.updatedCount} employee(s) for ${date}.`
+      );
+      await loadDaily();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUnmarkAllSaving(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       {/* Date Toolbar */}
@@ -223,17 +250,27 @@ export function DailyRegisterPage({ user }) {
           </span>
         </div>
 
-        <button
-          onClick={() =>
-            setAuditTarget({
-              date,
-              title: `Audit Log — ${date}`,
-            })
-          }
-          className="btn-secondary self-start lg:self-auto"
-        >
-          Audit Log
-        </button>
+        <div className="flex items-center gap-2 self-start lg:self-auto">
+          {isAdmin && markedRows.length > 0 && (
+            <button
+              onClick={() => setUnmarkAllOpen(true)}
+              className="inline-flex items-center justify-center rounded-lg border border-rose-200 bg-white px-3 py-2 text-xs font-medium text-rose-600 hover:bg-rose-50 cursor-pointer"
+            >
+              Unmark All ({markedRows.length})
+            </button>
+          )}
+          <button
+            onClick={() =>
+              setAuditTarget({
+                date,
+                title: `Audit Log — ${date}`,
+              })
+            }
+            className="btn-secondary"
+          >
+            Audit Log
+          </button>
+        </div>
       </div>
 
       {/* Compact Summary Strip */}
@@ -587,6 +624,52 @@ export function DailyRegisterPage({ user }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Unmark All Confirmation Modal */}
+      {unmarkAllOpen && isAdmin && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-sm enterprise-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
+              <h3 className="text-sm font-semibold text-slate-900">
+                Unmark All Attendance
+              </h3>
+              <button
+                onClick={() => setUnmarkAllOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-4 text-xs text-slate-600">
+              <p>
+                Clear marked attendance for all{' '}
+                <strong className="text-slate-900">
+                  {markedRows.length} employee(s)
+                </strong>{' '}
+                on <strong className="tabular-nums">{date}</strong>? All changes
+                will be recorded in the audit log.
+              </p>
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setUnmarkAllOpen(false)}
+                  className="btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={unmarkAllSaving}
+                  onClick={handleUnmarkAll}
+                  className="inline-flex items-center justify-center rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-rose-700 disabled:opacity-55 cursor-pointer"
+                >
+                  {unmarkAllSaving ? 'Unmarking...' : 'Unmark All'}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
