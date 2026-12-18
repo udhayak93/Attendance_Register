@@ -80,7 +80,7 @@ function getSchemaStatements(dialect) {
       id ${pk},
       employee_code TEXT NOT NULL UNIQUE,
       full_name TEXT NOT NULL,
-      designation TEXT NOT NULL,
+      designation TEXT NOT NULL DEFAULT '',
       department TEXT NOT NULL,
       email TEXT,
       phone TEXT,

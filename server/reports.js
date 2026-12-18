@@ -35,16 +35,22 @@ export async function generateAttendancePDF({
     const drawPageHeader = () => {
       doc.save();
       doc.rect(36, 28, pageWidth, 44).fill('#013220');
+      // Vector VAIKUNTHAN geometric V emblem
+      doc.roundedRect(46, 36, 28, 28, 5).fill('#065236');
+      doc.rect(55, 39, 10, 2).fill('#34D399');
+      doc
+        .polygon([51, 43], [55.5, 43], [60, 56], [64.5, 43], [69, 43], [61.5, 60], [58.5, 60])
+        .fill('#FFFFFF');
       doc
         .fillColor('#FFFFFF')
         .font('Helvetica-Bold')
         .fontSize(14)
-        .text(companyName.toUpperCase(), 48, 37, { width: 420 });
+        .text(companyName.toUpperCase(), 82, 37, { width: 390 });
       doc
         .fillColor('#CBD5E1')
         .font('Helvetica')
         .fontSize(9)
-        .text('ENTERPRISE ATTENDANCE REGISTER REPORT', 48, 55, { width: 420 });
+        .text('ENTERPRISE ATTENDANCE REGISTER REPORT', 82, 55, { width: 390 });
 
       doc
         .fillColor('#E2E8F0')
@@ -388,12 +394,11 @@ export async function generateAttendanceExcel({
 
   // Sheet 1: Summary
   const sumSheet = wb.addWorksheet('Summary');
-  styleBanner(sumSheet, 'ATTENDANCE SUMMARY REPORT', 11);
+  styleBanner(sumSheet, 'ATTENDANCE SUMMARY REPORT', 10);
   const sumHeader = sumSheet.addRow([
     'Employee Code',
     'Employee Name',
     'Department',
-    'Designation',
     'Present',
     'Absent',
     'Leave',
@@ -409,7 +414,6 @@ export async function generateAttendanceExcel({
       r.employee_code,
       r.full_name,
       r.department,
-      r.designation,
       r.present,
       r.absent,
       r.leave,
@@ -424,7 +428,6 @@ export async function generateAttendanceExcel({
   sumSheet.columns = [
     { width: 15 },
     { width: 24 },
-    { width: 18 },
     { width: 20 },
     { width: 10 },
     { width: 10 },

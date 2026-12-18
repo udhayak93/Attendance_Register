@@ -105,7 +105,6 @@ test('VAIKUNTHAN PVT LTD Attendance Register — full business rules & API verif
         body: {
           employee_code: code,
           full_name: `Employee ${i}`,
-          designation: 'Associate',
           department: i % 2 === 0 ? 'Engineering' : 'Operations',
           join_date: '2026-01-15',
         },
@@ -121,7 +120,6 @@ test('VAIKUNTHAN PVT LTD Attendance Register — full business rules & API verif
       body: {
         employee_code: 'VPL-025',
         full_name: 'Employee 25',
-        designation: 'Associate',
         department: 'Operations',
         join_date: '2026-01-15',
       },
@@ -145,7 +143,6 @@ test('VAIKUNTHAN PVT LTD Attendance Register — full business rules & API verif
       body: {
         employee_code: 'VPL-026',
         full_name: 'Replacement Employee',
-        designation: 'Analyst',
         department: 'Finance',
         join_date: '2026-02-01',
       },
@@ -326,7 +323,6 @@ test('VAIKUNTHAN PVT LTD Attendance Register — full business rules & API verif
       body: {
         employee_code: 'VPL-999',
         full_name: 'Unauthorized',
-        designation: 'Test',
         department: 'Test',
         join_date: '2026-12-01',
       },

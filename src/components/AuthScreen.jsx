@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { ShieldCheck, Lock, Building2, Eye, Clock } from 'lucide-react';
+import { ShieldCheck, Lock, Eye, Clock } from 'lucide-react';
 import { api } from '../api.js';
+import { BrandLogo, BrandMark } from './BrandLogo.jsx';
+import { PasswordInput } from './PasswordInput.jsx';
 
 export function AuthScreen({ authStatus, onSuccess }) {
   const isSetup = !authStatus.initialized;
@@ -50,7 +52,7 @@ export function AuthScreen({ authStatus, onSuccess }) {
       <div className="lg:w-5/12 bg-gradient-to-br from-[#013220] via-[#04442C] to-[#065236] text-white p-8 lg:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/10">
         <div>
           <div className="inline-flex items-center gap-3 rounded-xl bg-white/10 px-3.5 py-2 backdrop-blur-xs border border-white/10">
-            <Building2 className="h-5 w-5 text-emerald-300" />
+            <BrandMark size="sm" variant="light" />
             <span className="text-xs font-semibold tracking-wider uppercase text-emerald-100">
               Enterprise HRMS Portal
             </span>
@@ -109,20 +111,27 @@ export function AuthScreen({ authStatus, onSuccess }) {
       {/* Right Auth Form Panel */}
       <div className="flex-1 bg-[#F3F5F8] flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md enterprise-card p-7 sm:p-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#013220] text-white">
-              <Lock className="h-5 w-5" />
+          <div className="mb-5 pb-4 border-b border-slate-100 flex items-center justify-between">
+            <BrandLogo
+              size="sm"
+              variant="dark"
+              companyName={authStatus.companyName || 'VAIKUNTHAN PVT LTD'}
+              subtitle="HRMS Portal"
+            />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-[#013220]">
+              <Lock className="h-4 w-4" />
             </div>
-            <div>
-              <h2 className="text-xl font-bold text-slate-900">
-                {isSetup ? 'Initial Admin Provisioning' : 'Sign In to Workspace'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                {isSetup
-                  ? 'One-time setup for the sole authorized Admin account'
-                  : 'Authorized Admin or enabled HR/Staff view-only access'}
-              </p>
-            </div>
+          </div>
+
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">
+              {isSetup ? 'Initial Admin Provisioning' : 'Sign In to Workspace'}
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              {isSetup
+                ? 'One-time setup for the sole authorized Admin account'
+                : 'Sign in with your active Admin or enabled HR/Staff credentials'}
+            </p>
           </div>
 
           {error && (
@@ -181,11 +190,9 @@ export function AuthScreen({ authStatus, onSuccess }) {
               <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
                 Password
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 autoComplete={isSetup ? 'new-password' : 'current-password'}
-                className="enterprise-input"
                 placeholder={isSetup ? 'Minimum 8 characters' : 'Enter your password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -197,11 +204,9 @@ export function AuthScreen({ authStatus, onSuccess }) {
                 <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
                   Confirm Password
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   autoComplete="new-password"
-                  className="enterprise-input"
                   placeholder="Re-enter password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}

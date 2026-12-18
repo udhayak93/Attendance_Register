@@ -10,6 +10,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { api } from '../api.js';
+import { BrandMark } from '../components/BrandLogo.jsx';
 import { StatusBadge } from '../components/StatusBadge.jsx';
 import {
   AttendanceTrendChart,
@@ -90,19 +91,22 @@ export function DashboardPage({ user, onNavigate }) {
     <div className="space-y-6">
       {/* Top context strip */}
       <div className="enterprise-card px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-gradient-to-r from-[#013220] to-[#065236] text-white border-none">
-        <div>
-          <div className="text-xs font-medium uppercase tracking-wider text-emerald-200">
-            Today in Asia/Kolkata (IST)
-          </div>
-          <div className="mt-0.5 text-lg font-bold">
-            {formatDateDisplay(today)}
-          </div>
-          <div className="mt-1 text-xs text-slate-200">
-            {holiday
-              ? `Company Holiday: ${holiday.title}`
-              : isSunday
-                ? 'Sunday Weekly Holiday — Default status is Weekly Off'
-                : 'Standard Working Day • Flexible hours with manual IN/OUT tracking'}
+        <div className="flex items-center gap-3.5">
+          <BrandMark size="lg" variant="light" />
+          <div>
+            <div className="text-xs font-medium uppercase tracking-wider text-emerald-200">
+              Today in Asia/Kolkata (IST)
+            </div>
+            <div className="mt-0.5 text-lg font-bold">
+              {formatDateDisplay(today)}
+            </div>
+            <div className="mt-1 text-xs text-slate-200">
+              {holiday
+                ? `Company Holiday: ${holiday.title}`
+                : isSunday
+                  ? 'Sunday Weekly Holiday — Default status is Weekly Off'
+                  : 'Standard Working Day • Flexible hours with manual IN/OUT tracking'}
+            </div>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -315,7 +319,7 @@ export function DashboardPage({ user, onNavigate }) {
                           {emp.full_name}
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums">
-                          {emp.employee_code} • {emp.designation}
+                          {emp.employee_code}
                         </div>
                       </td>
                       <td className="py-2.5 px-4 text-xs text-slate-600">

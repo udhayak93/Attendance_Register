@@ -449,9 +449,9 @@ export function createApp(options = {}) {
       }
       if (search) {
         sql +=
-          ' AND (LOWER(full_name) LIKE ? OR LOWER(employee_code) LIKE ? OR LOWER(designation) LIKE ? OR LOWER(department) LIKE ?)';
+          ' AND (LOWER(full_name) LIKE ? OR LOWER(employee_code) LIKE ? OR LOWER(department) LIKE ?)';
         const like = `%${search}%`;
-        params.push(like, like, like, like);
+        params.push(like, like, like);
       }
       sql += ' ORDER BY is_active DESC, employee_code ASC';
 
@@ -486,10 +486,10 @@ export function createApp(options = {}) {
       join_date,
     } = req.body || {};
 
-    if (!employee_code || !full_name || !designation || !department || !join_date) {
+    if (!employee_code || !full_name || !department || !join_date) {
       return res.status(400).json({
         error:
-          'Employee code, full name, designation, department, and join date are required',
+          'Employee code, full name, department, and join date are required',
       });
     }
     if (!isValidDateStr(join_date)) {
@@ -518,7 +518,7 @@ export function createApp(options = {}) {
           [
             String(employee_code).trim().toUpperCase(),
             String(full_name).trim(),
-            String(designation).trim(),
+            designation ? String(designation).trim() : '',
             String(department).trim(),
             email ? String(email).trim() : null,
             phone ? String(phone).trim() : null,
@@ -560,10 +560,10 @@ export function createApp(options = {}) {
       join_date,
     } = req.body || {};
 
-    if (!employee_code || !full_name || !designation || !department || !join_date) {
+    if (!employee_code || !full_name || !department || !join_date) {
       return res.status(400).json({
         error:
-          'Employee code, full name, designation, department, and join date are required',
+          'Employee code, full name, department, and join date are required',
       });
     }
     if (!isValidDateStr(join_date)) {
@@ -581,7 +581,7 @@ export function createApp(options = {}) {
         [
           String(employee_code).trim().toUpperCase(),
           String(full_name).trim(),
-          String(designation).trim(),
+          designation ? String(designation).trim() : '',
           String(department).trim(),
           email ? String(email).trim() : null,
           phone ? String(phone).trim() : null,

@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Building2,
   ShieldCheck,
   Eye,
   CalendarPlus,
@@ -9,6 +8,8 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { api } from '../api.js';
+import { BrandLogo } from '../components/BrandLogo.jsx';
+import { PasswordInput } from '../components/PasswordInput.jsx';
 
 export function SettingsPage({ user }) {
   const isAdmin = user?.role === 'ADMIN';
@@ -165,16 +166,13 @@ export function SettingsPage({ user }) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Company Governance Card */}
         <div className="enterprise-card p-5 space-y-4">
-          <div className="flex items-center gap-2.5 border-b border-slate-100 pb-3">
-            <Building2 className="h-5 w-5 text-[#013220]" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Organization &amp; Policy Rules
-              </h2>
-              <p className="text-xs text-slate-500">
-                Core enterprise configuration enforced at database &amp; API level
-              </p>
-            </div>
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <BrandLogo
+              size="sm"
+              variant="dark"
+              companyName={data?.settings?.company_name || 'VAIKUNTHAN PVT LTD'}
+              subtitle="Organization & Policy Rules"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-xs">
@@ -242,10 +240,10 @@ export function SettingsPage({ user }) {
           <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-semibold text-slate-800">
-                Authorized Admin Account (1 of 1)
+                Authorized Admin Account (Existing Account Active)
               </span>
               <span className="rounded-full bg-[#013220] px-2.5 py-0.5 text-[10px] font-semibold text-white">
-                SOLE ADMIN
+                ACTIVE • 1 OF 1
               </span>
             </div>
             <div className="mt-1.5 text-slate-600">
@@ -316,9 +314,8 @@ export function SettingsPage({ user }) {
                       ? 'Reset Password (leave blank to keep existing)'
                       : 'Set Password (min 8 chars)'}
                   </label>
-                  <input
-                    type="password"
-                    className="enterprise-input text-xs"
+                  <PasswordInput
+                    className="text-xs"
                     placeholder={
                       data?.hrViewer
                         ? 'Enter new password to reset'
@@ -446,10 +443,8 @@ export function SettingsPage({ user }) {
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   Current Password
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
-                  className="enterprise-input"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
                 />
@@ -458,11 +453,9 @@ export function SettingsPage({ user }) {
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   New Password (minimum 8 characters)
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   required
                   minLength={8}
-                  className="enterprise-input"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                 />

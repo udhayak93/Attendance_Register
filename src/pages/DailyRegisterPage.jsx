@@ -429,7 +429,7 @@ export function DailyRegisterPage({ user }) {
                           {row.full_name}
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums">
-                          {row.employee_code} • {row.designation}
+                          {row.employee_code}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600">

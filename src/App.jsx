@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { api } from './api.js';
 import { AuthScreen } from './components/AuthScreen.jsx';
+import { BrandMark } from './components/BrandLogo.jsx';
 import { Layout } from './components/Layout.jsx';
 import { DashboardPage } from './pages/DashboardPage.jsx';
 import { DirectoryPage } from './pages/DirectoryPage.jsx';
@@ -54,7 +55,8 @@ export function App() {
   if (booting) {
     return (
       <div className="min-h-screen bg-[#013220] flex items-center justify-center text-white">
-        <div className="text-center space-y-2">
+        <div className="text-center space-y-3 flex flex-col items-center">
+          <BrandMark size="lg" variant="light" />
           <div className="text-sm font-bold tracking-wider uppercase text-emerald-300">
             VAIKUNTHAN PVT LTD
           </div>

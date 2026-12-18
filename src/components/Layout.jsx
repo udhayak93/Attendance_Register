@@ -13,9 +13,9 @@ import {
   ShieldCheck,
   Eye,
   Clock,
-  Building2,
 } from 'lucide-react';
 import { formatISTClock } from '../utils/ist.js';
+import { BrandLogo, BrandMark } from './BrandLogo.jsx';
 
 export const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -50,18 +50,13 @@ export function Layout({
   const SidebarContent = () => (
     <div className="flex h-full flex-col bg-[#013220] text-white">
       {/* Brand header */}
-      <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/10 border border-white/15">
-          <Building2 className="h-5 w-5 text-emerald-300" />
-        </div>
-        <div className="min-w-0">
-          <div className="truncate text-sm font-bold tracking-wide">
-            {companyName || 'VAIKUNTHAN PVT LTD'}
-          </div>
-          <div className="text-[11px] font-medium text-emerald-200/80">
-            Attendance Register
-          </div>
-        </div>
+      <div className="border-b border-white/10 px-5 py-5">
+        <BrandLogo
+          size="md"
+          variant="light"
+          companyName={companyName || 'VAIKUNTHAN PVT LTD'}
+          subtitle="Attendance Register"
+        />
       </div>
 
       {/* Navigation */}
@@ -172,6 +167,9 @@ export function Layout({
               >
                 <Menu className="h-5 w-5" />
               </button>
+              <div className="lg:hidden">
+                <BrandMark size="sm" variant="dark" />
+              </div>
               <div className="min-w-0">
                 <h1 className="truncate text-base sm:text-lg font-bold text-slate-900">
                   {currentTitle}

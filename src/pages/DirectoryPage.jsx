@@ -14,7 +14,6 @@ import { getTodayIST } from '../utils/ist.js';
 const EMPTY_FORM = {
   employee_code: '',
   full_name: '',
-  designation: '',
   department: '',
   email: '',
   phone: '',
@@ -75,7 +74,6 @@ export function DirectoryPage({ user }) {
     setForm({
       employee_code: emp.employee_code,
       full_name: emp.full_name,
-      designation: emp.designation,
       department: emp.department,
       email: emp.email || '',
       phone: emp.phone || '',
@@ -181,7 +179,7 @@ export function DirectoryPage({ user }) {
           <input
             type="text"
             className="enterprise-input pl-9"
-            placeholder="Search by code, name, designation, or department..."
+            placeholder="Search by code, name, or department..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -258,9 +256,6 @@ export function DirectoryPage({ user }) {
                       <td className="py-3 px-4">
                         <div className="font-semibold text-slate-900">
                           {emp.full_name}
-                        </div>
-                        <div className="text-xs text-slate-500">
-                          {emp.designation}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs font-medium text-slate-700">
@@ -400,37 +395,20 @@ export function DirectoryPage({ user }) {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Department *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="enterprise-input"
-                    placeholder="Operations / Engineering"
-                    value={form.department}
-                    onChange={(e) =>
-                      setForm({ ...form, department: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    Designation *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    className="enterprise-input"
-                    placeholder="Executive / Analyst"
-                    value={form.designation}
-                    onChange={(e) =>
-                      setForm({ ...form, designation: e.target.value })
-                    }
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  Department *
+                </label>
+                <input
+                  type="text"
+                  required
+                  className="enterprise-input"
+                  placeholder="Operations / Engineering / Finance"
+                  value={form.department}
+                  onChange={(e) =>
+                    setForm({ ...form, department: e.target.value })
+                  }
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

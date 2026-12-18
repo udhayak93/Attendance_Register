@@ -263,9 +263,6 @@ export function ReportsPage() {
                         <div className="font-semibold text-slate-900">
                           {r.full_name}
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          {r.designation}
-                        </div>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600">
                         {r.department}
