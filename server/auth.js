@@ -9,6 +9,19 @@ export function getSessionSecret(dbPath) {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 32) {
     return process.env.SESSION_SECRET;
   }
+  const dbSeed =
+    process.env.DATABASE_URL ||
+    process.env.POSTGRES_URL ||
+    process.env.POSTGRES_PRISMA_URL ||
+    process.env.TURSO_DATABASE_URL ||
+    '';
+  if (process.env.VERCEL === '1') {
+    // Stable deterministic fallback derived from DB URL if SESSION_SECRET is unset
+    return crypto
+      .createHash('sha256')
+      .update(`vaikunthan-vpl-session:${dbSeed || 'vercel'}`)
+      .digest('hex');
+  }
   if (!dbPath || dbPath === ':memory:') {
     return crypto.randomBytes(32).toString('hex');
   }
@@ -78,7 +91,7 @@ export function parseCookies(cookieHeader) {
 }
 
 export function setSessionCookie(res, token) {
-  const isProd = process.env.NODE_ENV === 'production';
+  const isProd = process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
   const parts = [
     `${COOKIE_NAME}=${encodeURIComponent(token)}`,
@@ -87,7 +100,7 @@ export function setSessionCookie(res, token) {
     'SameSite=Lax',
     `Max-Age=${maxAge}`,
   ];
-  if (isProd && process.env.COOKIE_SECURE === 'true') {
+  if (isProd && (process.env.VERCEL === '1' || process.env.COOKIE_SECURE === 'true')) {
     parts.push('Secure');
   }
   res.setHeader('Set-Cookie', parts.join('; '));
@@ -110,42 +123,45 @@ export function createSessionPayload(user) {
 }
 
 export function buildAuthMiddleware(db, secret) {
-  return function requireAuth(req, res, next) {
-    let token = null;
-    const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
-      token = authHeader.slice(7).trim();
-    } else {
-      const cookies = parseCookies(req.headers.cookie);
-      token = cookies[COOKIE_NAME];
-    }
-
-    const payload = verifyToken(token, secret);
-    if (!payload) {
-      return res.status(401).json({ error: 'Authentication required' });
-    }
-
-    const user = db
-      .prepare(
-        'SELECT id, username, full_name, email, role, is_enabled, token_version FROM users WHERE id = ?'
-      )
-      .get(payload.sub);
-
-    if (!user || user.is_enabled !== 1 || user.token_version !== payload.tv) {
-      return res.status(401).json({ error: 'Session expired or revoked' });
-    }
-
-    if (user.role === 'HR_VIEWER') {
-      const settings = db
-        .prepare('SELECT hr_viewer_enabled FROM company_settings WHERE id = 1')
-        .get();
-      if (!settings || settings.hr_viewer_enabled !== 1) {
-        return res.status(403).json({ error: 'HR/Staff view-only access is currently disabled' });
+  return async function requireAuth(req, res, next) {
+    try {
+      let token = null;
+      const authHeader = req.headers.authorization;
+      if (authHeader && authHeader.startsWith('Bearer ')) {
+        token = authHeader.slice(7).trim();
+      } else {
+        const cookies = parseCookies(req.headers.cookie);
+        token = cookies[COOKIE_NAME];
       }
-    }
 
-    req.user = user;
-    next();
+      const payload = verifyToken(token, secret);
+      if (!payload) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+
+      const user = await db.get(
+        'SELECT id, username, full_name, email, role, is_enabled, token_version FROM users WHERE id = ?',
+        [payload.sub]
+      );
+
+      if (!user || user.is_enabled !== 1 || user.token_version !== payload.tv) {
+        return res.status(401).json({ error: 'Session expired or revoked' });
+      }
+
+      if (user.role === 'HR_VIEWER') {
+        const settings = await db.get(
+          'SELECT hr_viewer_enabled FROM company_settings WHERE id = 1'
+        );
+        if (!settings || settings.hr_viewer_enabled !== 1) {
+          return res.status(403).json({ error: 'HR/Staff view-only access is currently disabled' });
+        }
+      }
+
+      req.user = user;
+      next();
+    } catch (err) {
+      next(err);
+    }
   };
 }
 

@@ -1,7 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
-import { initDatabase } from './db.js';
+import { createDatabase, isUniqueError } from './db.js';
 import {
   buildAuthMiddleware,
   clearSessionCookie,
@@ -43,29 +43,16 @@ const VALID_LEAVE_TYPES = new Set([
 ]);
 const MAX_ACTIVE_EMPLOYEES = 24; // Strictly below 25 employees
 
-function runInTransaction(db, fn) {
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    const result = fn();
-    db.exec('COMMIT');
-    return result;
-  } catch (err) {
-    try {
-      db.exec('ROLLBACK');
-    } catch {
-      // Ignore rollback errors if transaction already closed
-    }
-    throw err;
-  }
-}
-
 export function createApp(options = {}) {
-  const dbPath =
-    options.dbPath ||
-    process.env.DB_PATH ||
-    path.join(process.cwd(), 'data', 'attendance.db');
-  const db = initDatabase(dbPath);
-  const secret = options.sessionSecret || getSessionSecret(dbPath);
+  const dbPath = options.dbPath;
+  const db = createDatabase({ dbPath });
+  const secret =
+    options.sessionSecret ||
+    getSessionSecret(
+      dbPath ||
+        process.env.DB_PATH ||
+        path.join(process.cwd(), 'data', 'attendance.db')
+    );
   const requireAuth = buildAuthMiddleware(db, secret);
 
   const app = express();
@@ -73,28 +60,48 @@ export function createApp(options = {}) {
 
   // Health check
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', timezone: 'Asia/Kolkata', nowIST: getNowIST() });
+    res.json({
+      status: 'ok',
+      databaseConfigured: db.configured,
+      dialect: db.dialect || null,
+      timezone: 'Asia/Kolkata',
+      nowIST: getNowIST(),
+    });
+  });
+
+  // Guard if deployed to Vercel without persistent Postgres or Turso URL
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/health') return next();
+    if (!db.configured) {
+      return res.status(503).json({
+        databaseConfigured: false,
+        error:
+          'Persistent database is not configured. Connect a PostgreSQL (DATABASE_URL / POSTGRES_URL) or Turso (TURSO_DATABASE_URL) database in Vercel Project Settings -> Environment Variables.',
+      });
+    }
+    next();
   });
 
   // =========================================================================
   // AUTHENTICATION (No public registration; strictly 1 Admin + optional HR)
   // =========================================================================
 
-  app.get('/api/auth/status', (_req, res) => {
-    const admin = db
-      .prepare("SELECT id FROM users WHERE role = 'ADMIN'")
-      .get();
-    const settings = db
-      .prepare(
+  app.get('/api/auth/status', async (_req, res, next) => {
+    try {
+      const admin = await db.get("SELECT id FROM users WHERE role = 'ADMIN'");
+      const settings = await db.get(
         'SELECT company_name, timezone, hr_viewer_enabled FROM company_settings WHERE id = 1'
-      )
-      .get();
-    res.json({
-      initialized: Boolean(admin),
-      companyName: settings?.company_name || 'VAIKUNTHAN PVT LTD',
-      timezone: settings?.timezone || 'Asia/Kolkata',
-      hrViewerEnabled: settings?.hr_viewer_enabled === 1,
-    });
+      );
+      res.json({
+        databaseConfigured: true,
+        initialized: Boolean(admin),
+        companyName: settings?.company_name || 'VAIKUNTHAN PVT LTD',
+        timezone: settings?.timezone || 'Asia/Kolkata',
+        hrViewerEnabled: settings?.hr_viewer_enabled === 1,
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.post('/api/auth/register', (_req, res) => {
@@ -104,7 +111,7 @@ export function createApp(options = {}) {
   });
 
   // One-time initial Admin setup when database has zero Admin accounts
-  app.post('/api/auth/setup', (req, res) => {
+  app.post('/api/auth/setup', async (req, res) => {
     const { username, full_name, email, password } = req.body || {};
     if (!username || !full_name || !password) {
       return res
@@ -118,10 +125,10 @@ export function createApp(options = {}) {
     }
 
     try {
-      const user = runInTransaction(db, () => {
-        const existingAdmin = db
-          .prepare("SELECT id FROM users WHERE role = 'ADMIN'")
-          .get();
+      const user = await db.transaction(async (tx) => {
+        const existingAdmin = await tx.get(
+          "SELECT id FROM users WHERE role = 'ADMIN'"
+        );
         if (existingAdmin) {
           const err = new Error('System already initialized with an Admin account');
           err.status = 403;
@@ -129,24 +136,20 @@ export function createApp(options = {}) {
         }
         const now = getNowIST();
         const passwordHash = hashPassword(String(password));
-        const info = db
-          .prepare(
-            `INSERT INTO users (username, full_name, email, role, password_hash, is_enabled, token_version, created_at, updated_at)
-             VALUES (?, ?, ?, 'ADMIN', ?, 1, 1, ?, ?)`
-          )
-          .run(
+        const inserted = await tx.get(
+          `INSERT INTO users (username, full_name, email, role, password_hash, is_enabled, token_version, created_at, updated_at)
+           VALUES (?, ?, ?, 'ADMIN', ?, 1, 1, ?, ?)
+           RETURNING id, username, full_name, email, role, is_enabled, token_version`,
+          [
             String(username).trim(),
             String(full_name).trim(),
             email ? String(email).trim() : null,
             passwordHash,
             now,
-            now
-          );
-        return db
-          .prepare(
-            'SELECT id, username, full_name, email, role, is_enabled, token_version FROM users WHERE id = ?'
-          )
-          .get(info.lastInsertRowid);
+            now,
+          ]
+        );
+        return inserted;
       });
 
       const token = signToken(createSessionPayload(user), secret);
@@ -156,7 +159,7 @@ export function createApp(options = {}) {
       if (err.status === 403) {
         return res.status(403).json({ error: err.message });
       }
-      if (String(err.message).includes('UNIQUE')) {
+      if (isUniqueError(err)) {
         return res
           .status(409)
           .json({ error: 'Admin account already exists or username is taken' });
@@ -165,49 +168,54 @@ export function createApp(options = {}) {
     }
   });
 
-  app.post('/api/auth/login', (req, res) => {
-    const { username, password } = req.body || {};
-    if (!username || !password) {
-      return res
-        .status(400)
-        .json({ error: 'Username and password are required' });
-    }
-
-    const user = db
-      .prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE')
-      .get(String(username).trim());
-
-    if (!user || !verifyPassword(String(password), user.password_hash)) {
-      return res.status(401).json({ error: 'Invalid username or password' });
-    }
-
-    if (user.is_enabled !== 1) {
-      return res.status(403).json({ error: 'This account has been disabled' });
-    }
-
-    if (user.role === 'HR_VIEWER') {
-      const settings = db
-        .prepare('SELECT hr_viewer_enabled FROM company_settings WHERE id = 1')
-        .get();
-      if (!settings || settings.hr_viewer_enabled !== 1) {
-        return res.status(403).json({
-          error: 'HR/Staff view-only access is currently disabled by Admin',
-        });
+  app.post('/api/auth/login', async (req, res, next) => {
+    try {
+      const { username, password } = req.body || {};
+      if (!username || !password) {
+        return res
+          .status(400)
+          .json({ error: 'Username and password are required' });
       }
+
+      const user = await db.get(
+        'SELECT * FROM users WHERE LOWER(username) = LOWER(?)',
+        [String(username).trim()]
+      );
+
+      if (!user || !verifyPassword(String(password), user.password_hash)) {
+        return res.status(401).json({ error: 'Invalid username or password' });
+      }
+
+      if (user.is_enabled !== 1) {
+        return res.status(403).json({ error: 'This account has been disabled' });
+      }
+
+      if (user.role === 'HR_VIEWER') {
+        const settings = await db.get(
+          'SELECT hr_viewer_enabled FROM company_settings WHERE id = 1'
+        );
+        if (!settings || settings.hr_viewer_enabled !== 1) {
+          return res.status(403).json({
+            error: 'HR/Staff view-only access is currently disabled by Admin',
+          });
+        }
+      }
+
+      const safeUser = {
+        id: user.id,
+        username: user.username,
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+        token_version: user.token_version,
+      };
+
+      const token = signToken(createSessionPayload(safeUser), secret);
+      setSessionCookie(res, token);
+      res.json({ user: safeUser, token });
+    } catch (err) {
+      next(err);
     }
-
-    const safeUser = {
-      id: user.id,
-      username: user.username,
-      full_name: user.full_name,
-      email: user.email,
-      role: user.role,
-      token_version: user.token_version,
-    };
-
-    const token = signToken(createSessionPayload(safeUser), secret);
-    setSessionCookie(res, token);
-    res.json({ user: safeUser, token });
   });
 
   app.post('/api/auth/logout', (_req, res) => {
@@ -215,236 +223,259 @@ export function createApp(options = {}) {
     res.json({ ok: true });
   });
 
-  app.get('/api/auth/me', requireAuth, (req, res) => {
-    const settings = db
-      .prepare('SELECT * FROM company_settings WHERE id = 1')
-      .get();
-    res.json({
-      user: {
-        id: req.user.id,
-        username: req.user.username,
-        full_name: req.user.full_name,
-        email: req.user.email,
-        role: req.user.role,
-      },
-      company: settings,
-    });
+  app.get('/api/auth/me', requireAuth, async (req, res, next) => {
+    try {
+      const settings = await db.get(
+        'SELECT * FROM company_settings WHERE id = 1'
+      );
+      res.json({
+        user: {
+          id: req.user.id,
+          username: req.user.username,
+          full_name: req.user.full_name,
+          email: req.user.email,
+          role: req.user.role,
+        },
+        company: settings,
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.post('/api/auth/change-password', requireAuth, requireAdmin, (req, res) => {
-    const { currentPassword, newPassword } = req.body || {};
-    if (!currentPassword || !newPassword) {
-      return res
-        .status(400)
-        .json({ error: 'Current password and new password are required' });
-    }
-    if (String(newPassword).length < 8) {
-      return res
-        .status(400)
-        .json({ error: 'New password must be at least 8 characters' });
-    }
+  app.post(
+    '/api/auth/change-password',
+    requireAuth,
+    requireAdmin,
+    async (req, res, next) => {
+      try {
+        const { currentPassword, newPassword } = req.body || {};
+        if (!currentPassword || !newPassword) {
+          return res
+            .status(400)
+            .json({ error: 'Current password and new password are required' });
+        }
+        if (String(newPassword).length < 8) {
+          return res
+            .status(400)
+            .json({ error: 'New password must be at least 8 characters' });
+        }
 
-    const admin = db
-      .prepare('SELECT * FROM users WHERE id = ?')
-      .get(req.user.id);
-    if (!admin || !verifyPassword(String(currentPassword), admin.password_hash)) {
-      return res.status(400).json({ error: 'Current password is incorrect' });
+        const admin = await db.get('SELECT * FROM users WHERE id = ?', [
+          req.user.id,
+        ]);
+        if (
+          !admin ||
+          !verifyPassword(String(currentPassword), admin.password_hash)
+        ) {
+          return res
+            .status(400)
+            .json({ error: 'Current password is incorrect' });
+        }
+
+        const now = getNowIST();
+        const newHash = hashPassword(String(newPassword));
+        const updated = await db.get(
+          `UPDATE users
+           SET password_hash = ?, token_version = token_version + 1, updated_at = ?
+           WHERE id = ?
+           RETURNING id, username, full_name, email, role, token_version`,
+          [newHash, now, admin.id]
+        );
+
+        const token = signToken(createSessionPayload(updated), secret);
+        setSessionCookie(res, token);
+        res.json({ ok: true, token });
+      } catch (err) {
+        next(err);
+      }
     }
-
-    const now = getNowIST();
-    const newHash = hashPassword(String(newPassword));
-    db.prepare(
-      'UPDATE users SET password_hash = ?, token_version = token_version + 1, updated_at = ? WHERE id = ?'
-    ).run(newHash, now, admin.id);
-
-    const updated = db
-      .prepare(
-        'SELECT id, username, full_name, email, role, token_version FROM users WHERE id = ?'
-      )
-      .get(admin.id);
-    const token = signToken(createSessionPayload(updated), secret);
-    setSessionCookie(res, token);
-    res.json({ ok: true, token });
-  });
+  );
 
   // =========================================================================
   // DASHBOARD
   // =========================================================================
 
-  app.get('/api/dashboard', requireAuth, (_req, res) => {
-    const today = getTodayIST();
-    const isSunday = isSundayIST(today);
-    const holiday = db
-      .prepare('SELECT * FROM holidays WHERE holiday_date = ?')
-      .get(today);
+  app.get('/api/dashboard', requireAuth, async (_req, res, next) => {
+    try {
+      const today = getTodayIST();
+      const isSunday = isSundayIST(today);
+      const holiday = await db.get(
+        'SELECT * FROM holidays WHERE holiday_date = ?',
+        [today]
+      );
 
-    const activeEmployees = db
-      .prepare(
+      const activeEmployees = await db.all(
         'SELECT id, employee_code, full_name, designation, department FROM employees WHERE is_active = 1 ORDER BY employee_code ASC'
-      )
-      .all();
-    const totalActive = activeEmployees.length;
+      );
+      const totalActive = activeEmployees.length;
 
-    const todayRecords = db
-      .prepare('SELECT * FROM attendance_records WHERE attendance_date = ?')
-      .all(today);
-    const recordMap = new Map(todayRecords.map((r) => [r.employee_id, r]));
+      const todayRecords = await db.all(
+        'SELECT * FROM attendance_records WHERE attendance_date = ?',
+        [today]
+      );
+      const recordMap = new Map(todayRecords.map((r) => [r.employee_id, r]));
 
-    const counts = {
-      Present: 0,
-      Absent: 0,
-      Leave: 0,
-      'Half Day': 0,
-      'Weekly Off': 0,
-      Holiday: 0,
-      Unmarked: 0,
-    };
-
-    const todaySnapshot = activeEmployees.map((emp) => {
-      const rec = recordMap.get(emp.id);
-      let effectiveStatus = rec?.status || null;
-      if (!effectiveStatus) {
-        if (holiday) effectiveStatus = 'Holiday';
-        else if (isSunday) effectiveStatus = 'Weekly Off';
-        else effectiveStatus = 'Unmarked';
-      }
-      counts[effectiveStatus] = (counts[effectiveStatus] || 0) + 1;
-      return {
-        ...emp,
-        status: effectiveStatus,
-        isExplicitlyMarked: Boolean(rec),
-        in_time: rec?.in_time || null,
-        out_time: rec?.out_time || null,
-        worked_minutes: rec?.worked_minutes ?? null,
+      const counts = {
+        Present: 0,
+        Absent: 0,
+        Leave: 0,
+        'Half Day': 0,
+        'Weekly Off': 0,
+        Holiday: 0,
+        Unmarked: 0,
       };
-    });
 
-    // 14-day attendance trend ending today (IST)
-    const [ty, tm, td] = today.split('-').map(Number);
-    const startDt = new Date(Date.UTC(ty, tm - 1, td));
-    startDt.setUTCDate(startDt.getUTCDate() - 13);
-    const startStr = `${startDt.getUTCFullYear()}-${String(
-      startDt.getUTCMonth() + 1
-    ).padStart(2, '0')}-${String(startDt.getUTCDate()).padStart(2, '0')}`;
-    const trendDates = enumerateDates(startStr, today);
+      const todaySnapshot = activeEmployees.map((emp) => {
+        const rec = recordMap.get(emp.id);
+        let effectiveStatus = rec?.status || null;
+        if (!effectiveStatus) {
+          if (holiday) effectiveStatus = 'Holiday';
+          else if (isSunday) effectiveStatus = 'Weekly Off';
+          else effectiveStatus = 'Unmarked';
+        }
+        counts[effectiveStatus] = (counts[effectiveStatus] || 0) + 1;
+        return {
+          ...emp,
+          status: effectiveStatus,
+          isExplicitlyMarked: Boolean(rec),
+          in_time: rec?.in_time || null,
+          out_time: rec?.out_time || null,
+          worked_minutes: rec?.worked_minutes ?? null,
+        };
+      });
 
-    const trendRows = db
-      .prepare(
+      // 14-day attendance trend ending today (IST)
+      const [ty, tm, td] = today.split('-').map(Number);
+      const startDt = new Date(Date.UTC(ty, tm - 1, td));
+      startDt.setUTCDate(startDt.getUTCDate() - 13);
+      const startStr = `${startDt.getUTCFullYear()}-${String(
+        startDt.getUTCMonth() + 1
+      ).padStart(2, '0')}-${String(startDt.getUTCDate()).padStart(2, '0')}`;
+      const trendDates = enumerateDates(startStr, today);
+
+      const trendRows = await db.all(
         `SELECT attendance_date, status, COUNT(*) as cnt
          FROM attendance_records
          WHERE attendance_date BETWEEN ? AND ?
-         GROUP BY attendance_date, status`
-      )
-      .all(startStr, today);
+         GROUP BY attendance_date, status`,
+        [startStr, today]
+      );
 
-    const holidaysRange = db
-      .prepare('SELECT holiday_date, title FROM holidays WHERE holiday_date BETWEEN ? AND ?')
-      .all(startStr, today);
-    const holidaySet = new Set(holidaysRange.map((h) => h.holiday_date));
+      const holidaysRange = await db.all(
+        'SELECT holiday_date, title FROM holidays WHERE holiday_date BETWEEN ? AND ?',
+        [startStr, today]
+      );
+      const holidaySet = new Set(holidaysRange.map((h) => h.holiday_date));
 
-    const trendMap = new Map();
-    for (const row of trendRows) {
-      if (!trendMap.has(row.attendance_date)) {
-        trendMap.set(row.attendance_date, {});
+      const trendMap = new Map();
+      for (const row of trendRows) {
+        if (!trendMap.has(row.attendance_date)) {
+          trendMap.set(row.attendance_date, {});
+        }
+        trendMap.get(row.attendance_date)[row.status] = Number(row.cnt);
       }
-      trendMap.get(row.attendance_date)[row.status] = row.cnt;
-    }
 
-    const trend = trendDates.map((d) => {
-      const m = trendMap.get(d) || {};
-      return {
-        date: d,
-        isSunday: isSundayIST(d),
-        isHoliday: holidaySet.has(d),
-        Present: m.Present || 0,
-        'Half Day': m['Half Day'] || 0,
-        Leave: m.Leave || 0,
-        Absent: m.Absent || 0,
-        'Weekly Off': m['Weekly Off'] || 0,
-        Holiday: m.Holiday || 0,
-      };
-    });
+      const trend = trendDates.map((d) => {
+        const m = trendMap.get(d) || {};
+        return {
+          date: d,
+          isSunday: isSundayIST(d),
+          isHoliday: holidaySet.has(d),
+          Present: m.Present || 0,
+          'Half Day': m['Half Day'] || 0,
+          Leave: m.Leave || 0,
+          Absent: m.Absent || 0,
+          'Weekly Off': m['Weekly Off'] || 0,
+          Holiday: m.Holiday || 0,
+        };
+      });
 
-    const pendingLeaves = db
-      .prepare("SELECT COUNT(*) as cnt FROM leave_requests WHERE status = 'Pending'")
-      .get().cnt;
+      const pendingRow = await db.get(
+        "SELECT COUNT(*) as cnt FROM leave_requests WHERE status = 'Pending'"
+      );
+      const pendingLeaves = Number(pendingRow?.cnt || 0);
 
-    const recentAudits = db
-      .prepare(
+      const recentAudits = await db.all(
         `SELECT a.*, e.employee_code, e.full_name as employee_name
          FROM attendance_audit_logs a
          JOIN employees e ON e.id = a.employee_id
          ORDER BY a.id DESC
          LIMIT 10`
-      )
-      .all();
+      );
 
-    const upcomingHolidays = db
-      .prepare(
-        'SELECT * FROM holidays WHERE holiday_date >= ? ORDER BY holiday_date ASC LIMIT 5'
-      )
-      .all(today);
+      const upcomingHolidays = await db.all(
+        'SELECT * FROM holidays WHERE holiday_date >= ? ORDER BY holiday_date ASC LIMIT 5',
+        [today]
+      );
 
-    res.json({
-      today,
-      isSunday,
-      holiday,
-      totalActive,
-      maxEmployees: MAX_ACTIVE_EMPLOYEES,
-      counts,
-      pendingLeaves,
-      todaySnapshot,
-      trend,
-      recentAudits,
-      upcomingHolidays,
-    });
+      res.json({
+        today,
+        isSunday,
+        holiday: holiday || null,
+        totalActive,
+        maxEmployees: MAX_ACTIVE_EMPLOYEES,
+        counts,
+        pendingLeaves,
+        todaySnapshot,
+        trend,
+        recentAudits,
+        upcomingHolidays,
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // =========================================================================
   // EMPLOYEE DIRECTORY (Strictly < 25 active employees)
   // =========================================================================
 
-  app.get('/api/employees', requireAuth, (req, res) => {
-    const includeInactive = req.query.includeInactive === 'true';
-    const search = String(req.query.search || '').trim().toLowerCase();
-    const department = String(req.query.department || '').trim();
+  app.get('/api/employees', requireAuth, async (req, res, next) => {
+    try {
+      const includeInactive = req.query.includeInactive === 'true';
+      const search = String(req.query.search || '').trim().toLowerCase();
+      const department = String(req.query.department || '').trim();
 
-    let sql = 'SELECT * FROM employees WHERE 1=1';
-    const params = [];
+      let sql = 'SELECT * FROM employees WHERE 1=1';
+      const params = [];
 
-    if (!includeInactive) {
-      sql += ' AND is_active = 1';
+      if (!includeInactive) {
+        sql += ' AND is_active = 1';
+      }
+      if (department) {
+        sql += ' AND department = ?';
+        params.push(department);
+      }
+      if (search) {
+        sql +=
+          ' AND (LOWER(full_name) LIKE ? OR LOWER(employee_code) LIKE ? OR LOWER(designation) LIKE ? OR LOWER(department) LIKE ?)';
+        const like = `%${search}%`;
+        params.push(like, like, like, like);
+      }
+      sql += ' ORDER BY is_active DESC, employee_code ASC';
+
+      const employees = await db.all(sql, params);
+      const activeRow = await db.get(
+        'SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1'
+      );
+      const activeCount = Number(activeRow?.cnt || 0);
+      const deptRows = await db.all(
+        'SELECT DISTINCT department FROM employees ORDER BY department ASC'
+      );
+
+      res.json({
+        employees,
+        activeCount,
+        maxAllowed: MAX_ACTIVE_EMPLOYEES,
+        departments: deptRows.map((r) => r.department),
+      });
+    } catch (err) {
+      next(err);
     }
-    if (department) {
-      sql += ' AND department = ?';
-      params.push(department);
-    }
-    if (search) {
-      sql +=
-        ' AND (LOWER(full_name) LIKE ? OR LOWER(employee_code) LIKE ? OR LOWER(designation) LIKE ? OR LOWER(department) LIKE ?)';
-      const like = `%${search}%`;
-      params.push(like, like, like, like);
-    }
-    sql += ' ORDER BY is_active DESC, employee_code ASC';
-
-    const employees = db.prepare(sql).all(...params);
-    const activeCount = db
-      .prepare('SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1')
-      .get().cnt;
-    const departments = db
-      .prepare('SELECT DISTINCT department FROM employees ORDER BY department ASC')
-      .all()
-      .map((r) => r.department);
-
-    res.json({
-      employees,
-      activeCount,
-      maxAllowed: MAX_ACTIVE_EMPLOYEES,
-      departments,
-    });
   });
 
-  app.post('/api/employees', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/employees', requireAuth, requireAdmin, async (req, res) => {
     const {
       employee_code,
       full_name,
@@ -466,10 +497,11 @@ export function createApp(options = {}) {
     }
 
     try {
-      const created = runInTransaction(db, () => {
-        const activeCount = db
-          .prepare('SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1')
-          .get().cnt;
+      const created = await db.transaction(async (tx) => {
+        const activeRow = await tx.get(
+          'SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1'
+        );
+        const activeCount = Number(activeRow?.cnt || 0);
         if (activeCount >= MAX_ACTIVE_EMPLOYEES) {
           const err = new Error(
             `Employee limit reached: VAIKUNTHAN PVT LTD must have below 25 active employees (maximum ${MAX_ACTIVE_EMPLOYEES}).`
@@ -479,12 +511,11 @@ export function createApp(options = {}) {
         }
 
         const now = getNowIST();
-        const info = db
-          .prepare(
-            `INSERT INTO employees (employee_code, full_name, designation, department, email, phone, join_date, is_active, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
-          )
-          .run(
+        return tx.get(
+          `INSERT INTO employees (employee_code, full_name, designation, department, email, phone, join_date, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+           RETURNING *`,
+          [
             String(employee_code).trim().toUpperCase(),
             String(full_name).trim(),
             String(designation).trim(),
@@ -493,11 +524,9 @@ export function createApp(options = {}) {
             phone ? String(phone).trim() : null,
             join_date,
             now,
-            now
-          );
-        return db
-          .prepare('SELECT * FROM employees WHERE id = ?')
-          .get(info.lastInsertRowid);
+            now,
+          ]
+        );
       });
 
       res.status(201).json({ employee: created });
@@ -505,7 +534,7 @@ export function createApp(options = {}) {
       if (err.status === 400) {
         return res.status(400).json({ error: err.message });
       }
-      if (String(err.message).includes('UNIQUE')) {
+      if (isUniqueError(err)) {
         return res
           .status(409)
           .json({ error: 'An employee with this employee code already exists' });
@@ -514,9 +543,9 @@ export function createApp(options = {}) {
     }
   });
 
-  app.put('/api/employees/:id', requireAuth, requireAdmin, (req, res) => {
+  app.put('/api/employees/:id', requireAuth, requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
-    const existing = db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
+    const existing = await db.get('SELECT * FROM employees WHERE id = ?', [id]);
     if (!existing) {
       return res.status(404).json({ error: 'Employee not found' });
     }
@@ -543,26 +572,27 @@ export function createApp(options = {}) {
 
     try {
       const now = getNowIST();
-      db.prepare(
+      const updated = await db.get(
         `UPDATE employees
          SET employee_code = ?, full_name = ?, designation = ?, department = ?,
              email = ?, phone = ?, join_date = ?, updated_at = ?
-         WHERE id = ?`
-      ).run(
-        String(employee_code).trim().toUpperCase(),
-        String(full_name).trim(),
-        String(designation).trim(),
-        String(department).trim(),
-        email ? String(email).trim() : null,
-        phone ? String(phone).trim() : null,
-        join_date,
-        now,
-        id
+         WHERE id = ?
+         RETURNING *`,
+        [
+          String(employee_code).trim().toUpperCase(),
+          String(full_name).trim(),
+          String(designation).trim(),
+          String(department).trim(),
+          email ? String(email).trim() : null,
+          phone ? String(phone).trim() : null,
+          join_date,
+          now,
+          id,
+        ]
       );
-      const updated = db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
       res.json({ employee: updated });
     } catch (err) {
-      if (String(err.message).includes('UNIQUE')) {
+      if (isUniqueError(err)) {
         return res
           .status(409)
           .json({ error: 'Employee code already belongs to another employee' });
@@ -571,72 +601,85 @@ export function createApp(options = {}) {
     }
   });
 
-  app.patch('/api/employees/:id/status', requireAuth, requireAdmin, (req, res) => {
-    const id = Number(req.params.id);
-    const { is_active } = req.body || {};
-    if (is_active !== 0 && is_active !== 1 && typeof is_active !== 'boolean') {
-      return res.status(400).json({ error: 'is_active must be boolean or 0/1' });
-    }
-    const nextActive = is_active ? 1 : 0;
+  app.patch(
+    '/api/employees/:id/status',
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const id = Number(req.params.id);
+      const { is_active } = req.body || {};
+      if (is_active !== 0 && is_active !== 1 && typeof is_active !== 'boolean') {
+        return res.status(400).json({ error: 'is_active must be boolean or 0/1' });
+      }
+      const nextActive = is_active ? 1 : 0;
 
-    try {
-      const updated = runInTransaction(db, () => {
-        const existing = db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
-        if (!existing) {
-          const err = new Error('Employee not found');
-          err.status = 404;
-          throw err;
-        }
-        if (nextActive === 1 && existing.is_active === 0) {
-          const activeCount = db
-            .prepare('SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1')
-            .get().cnt;
-          if (activeCount >= MAX_ACTIVE_EMPLOYEES) {
-            const err = new Error(
-              `Cannot reactivate: maximum ${MAX_ACTIVE_EMPLOYEES} active employees allowed (< 25).`
-            );
-            err.status = 400;
+      try {
+        const updated = await db.transaction(async (tx) => {
+          const existing = await tx.get('SELECT * FROM employees WHERE id = ?', [
+            id,
+          ]);
+          if (!existing) {
+            const err = new Error('Employee not found');
+            err.status = 404;
             throw err;
           }
-        }
-        const now = getNowIST();
-        db.prepare('UPDATE employees SET is_active = ?, updated_at = ? WHERE id = ?').run(
-          nextActive,
-          now,
-          id
-        );
-        return db.prepare('SELECT * FROM employees WHERE id = ?').get(id);
-      });
+          if (nextActive === 1 && existing.is_active === 0) {
+            const activeRow = await tx.get(
+              'SELECT COUNT(*) as cnt FROM employees WHERE is_active = 1'
+            );
+            const activeCount = Number(activeRow?.cnt || 0);
+            if (activeCount >= MAX_ACTIVE_EMPLOYEES) {
+              const err = new Error(
+                `Cannot reactivate: maximum ${MAX_ACTIVE_EMPLOYEES} active employees allowed (< 25).`
+              );
+              err.status = 400;
+              throw err;
+            }
+          }
+          const now = getNowIST();
+          return tx.get(
+            'UPDATE employees SET is_active = ?, updated_at = ? WHERE id = ? RETURNING *',
+            [nextActive, now, id]
+          );
+        });
 
-      res.json({ employee: updated });
-    } catch (err) {
-      if (err.status) {
-        return res.status(err.status).json({ error: err.message });
+        res.json({ employee: updated });
+      } catch (err) {
+        if (err.status) {
+          return res.status(err.status).json({ error: err.message });
+        }
+        return res
+          .status(500)
+          .json({ error: 'Failed to change employee status' });
       }
-      return res.status(500).json({ error: 'Failed to change employee status' });
     }
-  });
+  );
 
   // =========================================================================
   // DAILY ATTENDANCE REGISTER & AUDIT HISTORY
   // =========================================================================
 
-  function upsertAttendanceAndAudit({
-    employeeId,
-    attendanceDate,
-    status,
-    inTime,
-    outTime,
-    remarks,
-    reason,
-    actor,
-    actionOverride,
-  }) {
+  async function upsertAttendanceAndAudit(
+    tx,
+    {
+      employeeId,
+      attendanceDate,
+      status,
+      inTime,
+      outTime,
+      remarks,
+      reason,
+      actor,
+      actionOverride,
+    }
+  ) {
     const cleanIn = WORKING_STATUSES.has(status) && inTime ? inTime : null;
     const cleanOut = WORKING_STATUSES.has(status) && outTime ? outTime : null;
 
     if (!isValidTimeStr(cleanIn) || !isValidTimeStr(cleanOut)) {
-      const err = new Error('IN and OUT times must be valid HH:MM (24-hour) format');
+      const err = new Error(
+        'IN and OUT times must be valid HH:MM (24-hour) format'
+      );
       err.status = 400;
       throw err;
     }
@@ -651,23 +694,21 @@ export function createApp(options = {}) {
     const cleanRemarks = remarks ? String(remarks).trim() : '';
     const now = getNowIST();
 
-    const existing = db
-      .prepare(
-        'SELECT * FROM attendance_records WHERE employee_id = ? AND attendance_date = ?'
-      )
-      .get(employeeId, attendanceDate);
+    const existing = await tx.get(
+      'SELECT * FROM attendance_records WHERE employee_id = ? AND attendance_date = ?',
+      [employeeId, attendanceDate]
+    );
 
-    let recordId;
+    let record;
     let action;
 
     if (!existing) {
-      const info = db
-        .prepare(
-          `INSERT INTO attendance_records
-           (employee_id, attendance_date, status, in_time, out_time, worked_minutes, remarks, marked_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
+      record = await tx.get(
+        `INSERT INTO attendance_records
+         (employee_id, attendance_date, status, in_time, out_time, worked_minutes, remarks, marked_by, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         RETURNING *`,
+        [
           employeeId,
           attendanceDate,
           status,
@@ -677,74 +718,76 @@ export function createApp(options = {}) {
           cleanRemarks,
           actor.id,
           now,
-          now
-        );
-      recordId = info.lastInsertRowid;
+          now,
+        ]
+      );
       action = actionOverride || 'CREATE';
     } else {
-      db.prepare(
+      record = await tx.get(
         `UPDATE attendance_records
          SET status = ?, in_time = ?, out_time = ?, worked_minutes = ?, remarks = ?, marked_by = ?, updated_at = ?
-         WHERE id = ?`
-      ).run(
-        status,
-        cleanIn,
-        cleanOut,
-        workedMinutes,
-        cleanRemarks,
-        actor.id,
-        now,
-        existing.id
+         WHERE id = ?
+         RETURNING *`,
+        [
+          status,
+          cleanIn,
+          cleanOut,
+          workedMinutes,
+          cleanRemarks,
+          actor.id,
+          now,
+          existing.id,
+        ]
       );
-      recordId = existing.id;
       action = actionOverride || 'UPDATE';
     }
 
-    db.prepare(
+    await tx.run(
       `INSERT INTO attendance_audit_logs
        (attendance_record_id, employee_id, attendance_date, action,
         old_status, new_status, old_in_time, new_in_time,
         old_out_time, new_out_time, old_remarks, new_remarks,
         reason, changed_by, changed_by_name, changed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      recordId,
-      employeeId,
-      attendanceDate,
-      action,
-      existing ? existing.status : null,
-      status,
-      existing ? existing.in_time : null,
-      cleanIn,
-      existing ? existing.out_time : null,
-      cleanOut,
-      existing ? existing.remarks : null,
-      cleanRemarks,
-      reason ? String(reason).trim() : '',
-      actor.id,
-      actor.full_name,
-      now
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        record.id,
+        employeeId,
+        attendanceDate,
+        action,
+        existing ? existing.status : null,
+        status,
+        existing ? existing.in_time : null,
+        cleanIn,
+        existing ? existing.out_time : null,
+        cleanOut,
+        existing ? existing.remarks : null,
+        cleanRemarks,
+        reason ? String(reason).trim() : '',
+        actor.id,
+        actor.full_name,
+        now,
+      ]
     );
 
-    return db
-      .prepare('SELECT * FROM attendance_records WHERE id = ?')
-      .get(recordId);
+    return record;
   }
 
-  app.get('/api/attendance/daily', requireAuth, (req, res) => {
-    const date = String(req.query.date || getTodayIST());
-    if (!isValidDateStr(date)) {
-      return res.status(400).json({ error: 'Invalid date format (YYYY-MM-DD)' });
-    }
+  app.get('/api/attendance/daily', requireAuth, async (req, res, next) => {
+    try {
+      const date = String(req.query.date || getTodayIST());
+      if (!isValidDateStr(date)) {
+        return res
+          .status(400)
+          .json({ error: 'Invalid date format (YYYY-MM-DD)' });
+      }
 
-    const isSunday = isSundayIST(date);
-    const holiday = db
-      .prepare('SELECT * FROM holidays WHERE holiday_date = ?')
-      .get(date);
+      const isSunday = isSundayIST(date);
+      const holiday = await db.get(
+        'SELECT * FROM holidays WHERE holiday_date = ?',
+        [date]
+      );
 
-    // Include all active employees plus any inactive employee who has a record on this date
-    const employees = db
-      .prepare(
+      const employees = await db.all(
         `SELECT e.*,
                 ar.id as record_id,
                 ar.status as recorded_status,
@@ -757,58 +800,61 @@ export function createApp(options = {}) {
          LEFT JOIN attendance_records ar
            ON ar.employee_id = e.id AND ar.attendance_date = ?
          WHERE e.is_active = 1 OR ar.id IS NOT NULL
-         ORDER BY e.is_active DESC, e.employee_code ASC`
-      )
-      .all(date);
+         ORDER BY e.is_active DESC, e.employee_code ASC`,
+        [date]
+      );
 
-    const rows = employees.map((row) => {
-      const defaultStatus = holiday
-        ? 'Holiday'
-        : isSunday
-          ? 'Weekly Off'
-          : null;
-      return {
-        employee_id: row.id,
-        employee_code: row.employee_code,
-        full_name: row.full_name,
-        designation: row.designation,
-        department: row.department,
-        is_active: row.is_active === 1,
-        record_id: row.record_id || null,
-        status: row.recorded_status || defaultStatus || 'Unmarked',
-        is_marked: Boolean(row.recorded_status),
-        in_time: row.in_time || '',
-        out_time: row.out_time || '',
-        worked_minutes: row.worked_minutes ?? null,
-        remarks: row.remarks || '',
-        updated_at: row.record_updated_at || null,
+      const rows = employees.map((row) => {
+        const defaultStatus = holiday
+          ? 'Holiday'
+          : isSunday
+            ? 'Weekly Off'
+            : null;
+        return {
+          employee_id: row.id,
+          employee_code: row.employee_code,
+          full_name: row.full_name,
+          designation: row.designation,
+          department: row.department,
+          is_active: row.is_active === 1,
+          record_id: row.record_id || null,
+          status: row.recorded_status || defaultStatus || 'Unmarked',
+          is_marked: Boolean(row.recorded_status),
+          in_time: row.in_time || '',
+          out_time: row.out_time || '',
+          worked_minutes: row.worked_minutes ?? null,
+          remarks: row.remarks || '',
+          updated_at: row.record_updated_at || null,
+        };
+      });
+
+      const summary = {
+        total: rows.length,
+        Present: 0,
+        Absent: 0,
+        Leave: 0,
+        'Half Day': 0,
+        'Weekly Off': 0,
+        Holiday: 0,
+        Unmarked: 0,
       };
-    });
+      for (const r of rows) {
+        summary[r.status] = (summary[r.status] || 0) + 1;
+      }
 
-    const summary = {
-      total: rows.length,
-      Present: 0,
-      Absent: 0,
-      Leave: 0,
-      'Half Day': 0,
-      'Weekly Off': 0,
-      Holiday: 0,
-      Unmarked: 0,
-    };
-    for (const r of rows) {
-      summary[r.status] = (summary[r.status] || 0) + 1;
+      res.json({
+        date,
+        isSunday,
+        holiday: holiday || null,
+        rows,
+        summary,
+      });
+    } catch (err) {
+      next(err);
     }
-
-    res.json({
-      date,
-      isSunday,
-      holiday: holiday || null,
-      rows,
-      summary,
-    });
   });
 
-  app.put('/api/attendance/mark', requireAuth, requireAdmin, (req, res) => {
+  app.put('/api/attendance/mark', requireAuth, requireAdmin, async (req, res) => {
     const {
       employee_id,
       attendance_date,
@@ -821,23 +867,25 @@ export function createApp(options = {}) {
 
     const empId = Number(employee_id);
     if (!empId || !isValidDateStr(attendance_date)) {
-      return res
-        .status(400)
-        .json({ error: 'Valid employee_id and attendance_date (YYYY-MM-DD) are required' });
+      return res.status(400).json({
+        error: 'Valid employee_id and attendance_date (YYYY-MM-DD) are required',
+      });
     }
     if (!VALID_STATUSES.has(status)) {
       return res.status(400).json({ error: 'Invalid attendance status' });
     }
 
     try {
-      const record = runInTransaction(db, () => {
-        const emp = db.prepare('SELECT id FROM employees WHERE id = ?').get(empId);
+      const record = await db.transaction(async (tx) => {
+        const emp = await tx.get('SELECT id FROM employees WHERE id = ?', [
+          empId,
+        ]);
         if (!emp) {
           const err = new Error('Employee not found');
           err.status = 404;
           throw err;
         }
-        return upsertAttendanceAndAudit({
+        return upsertAttendanceAndAudit(tx, {
           employeeId: empId,
           attendanceDate: attendance_date,
           status,
@@ -858,7 +906,7 @@ export function createApp(options = {}) {
     }
   });
 
-  app.post('/api/attendance/bulk', requireAuth, requireAdmin, (req, res) => {
+  app.post('/api/attendance/bulk', requireAuth, requireAdmin, async (req, res) => {
     const {
       employee_ids,
       attendance_date,
@@ -875,7 +923,9 @@ export function createApp(options = {}) {
         .json({ error: 'Select at least one employee for bulk marking' });
     }
     if (!isValidDateStr(attendance_date)) {
-      return res.status(400).json({ error: 'Invalid attendance_date (YYYY-MM-DD)' });
+      return res
+        .status(400)
+        .json({ error: 'Invalid attendance_date (YYYY-MM-DD)' });
     }
     if (!VALID_STATUSES.has(status)) {
       return res.status(400).json({ error: 'Invalid attendance status' });
@@ -887,17 +937,19 @@ export function createApp(options = {}) {
     }
 
     try {
-      const records = runInTransaction(db, () => {
+      const records = await db.transaction(async (tx) => {
         const results = [];
         for (const empId of uniqueIds) {
-          const emp = db.prepare('SELECT id FROM employees WHERE id = ?').get(empId);
+          const emp = await tx.get('SELECT id FROM employees WHERE id = ?', [
+            empId,
+          ]);
           if (!emp) {
             const err = new Error(`Employee ID ${empId} not found`);
             err.status = 404;
             throw err;
           }
           results.push(
-            upsertAttendanceAndAudit({
+            await upsertAttendanceAndAudit(tx, {
               employeeId: empId,
               attendanceDate: attendance_date,
               status,
@@ -918,171 +970,194 @@ export function createApp(options = {}) {
       if (err.status) {
         return res.status(err.status).json({ error: err.message });
       }
-      return res.status(500).json({ error: 'Failed to process bulk attendance' });
+      return res
+        .status(500)
+        .json({ error: 'Failed to process bulk attendance' });
     }
   });
 
-  app.get('/api/attendance/audit', requireAuth, (req, res) => {
-    const employeeId = req.query.employeeId ? Number(req.query.employeeId) : null;
-    const date = req.query.date ? String(req.query.date) : null;
-    const startDate = req.query.startDate ? String(req.query.startDate) : null;
-    const endDate = req.query.endDate ? String(req.query.endDate) : null;
-    const limit = Math.min(Number(req.query.limit) || 100, 500);
+  app.get('/api/attendance/audit', requireAuth, async (req, res, next) => {
+    try {
+      const employeeId = req.query.employeeId
+        ? Number(req.query.employeeId)
+        : null;
+      const date = req.query.date ? String(req.query.date) : null;
+      const startDate = req.query.startDate ? String(req.query.startDate) : null;
+      const endDate = req.query.endDate ? String(req.query.endDate) : null;
+      const limit = Math.min(Number(req.query.limit) || 100, 500);
 
-    let sql = `
-      SELECT a.*, e.employee_code, e.full_name as employee_name, e.department
-      FROM attendance_audit_logs a
-      JOIN employees e ON e.id = a.employee_id
-      WHERE 1=1
-    `;
-    const params = [];
+      let sql = `
+        SELECT a.*, e.employee_code, e.full_name as employee_name, e.department
+        FROM attendance_audit_logs a
+        JOIN employees e ON e.id = a.employee_id
+        WHERE 1=1
+      `;
+      const params = [];
 
-    if (employeeId) {
-      sql += ' AND a.employee_id = ?';
-      params.push(employeeId);
-    }
-    if (date && isValidDateStr(date)) {
-      sql += ' AND a.attendance_date = ?';
-      params.push(date);
-    }
-    if (startDate && endDate && isValidDateStr(startDate) && isValidDateStr(endDate)) {
-      sql += ' AND a.attendance_date BETWEEN ? AND ?';
-      params.push(startDate, endDate);
-    }
-    sql += ' ORDER BY a.id DESC LIMIT ?';
-    params.push(limit);
+      if (employeeId) {
+        sql += ' AND a.employee_id = ?';
+        params.push(employeeId);
+      }
+      if (date && isValidDateStr(date)) {
+        sql += ' AND a.attendance_date = ?';
+        params.push(date);
+      }
+      if (
+        startDate &&
+        endDate &&
+        isValidDateStr(startDate) &&
+        isValidDateStr(endDate)
+      ) {
+        sql += ' AND a.attendance_date BETWEEN ? AND ?';
+        params.push(startDate, endDate);
+      }
+      sql += ' ORDER BY a.id DESC LIMIT ?';
+      params.push(limit);
 
-    const logs = db.prepare(sql).all(...params);
-    res.json({ logs });
+      const logs = await db.all(sql, params);
+      res.json({ logs });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // =========================================================================
   // MONTHLY ATTENDANCE CALENDAR
   // =========================================================================
 
-  app.get('/api/attendance/monthly', requireAuth, (req, res) => {
-    const today = getTodayIST();
-    const [curYear, curMonth] = today.split('-').map(Number);
-    const year = Number(req.query.year) || curYear;
-    const month = Number(req.query.month) || curMonth;
+  app.get('/api/attendance/monthly', requireAuth, async (req, res, next) => {
+    try {
+      const today = getTodayIST();
+      const [curYear, curMonth] = today.split('-').map(Number);
+      const year = Number(req.query.year) || curYear;
+      const month = Number(req.query.month) || curMonth;
 
-    if (year < 2000 || year > 2100 || month < 1 || month > 12) {
-      return res.status(400).json({ error: 'Invalid year or month' });
-    }
+      if (year < 2000 || year > 2100 || month < 1 || month > 12) {
+        return res.status(400).json({ error: 'Invalid year or month' });
+      }
 
-    const dates = getMonthDates(year, month);
-    const startDate = dates[0];
-    const endDate = dates[dates.length - 1];
+      const dates = getMonthDates(year, month);
+      const startDate = dates[0];
+      const endDate = dates[dates.length - 1];
 
-    const holidays = db
-      .prepare('SELECT * FROM holidays WHERE holiday_date BETWEEN ? AND ?')
-      .all(startDate, endDate);
-    const holidayMap = Object.fromEntries(holidays.map((h) => [h.holiday_date, h]));
+      const holidays = await db.all(
+        'SELECT * FROM holidays WHERE holiday_date BETWEEN ? AND ?',
+        [startDate, endDate]
+      );
+      const holidayMap = Object.fromEntries(
+        holidays.map((h) => [h.holiday_date, h])
+      );
 
-    const employees = db
-      .prepare(
+      const employees = await db.all(
         `SELECT DISTINCT e.*
          FROM employees e
          LEFT JOIN attendance_records ar
            ON ar.employee_id = e.id AND ar.attendance_date BETWEEN ? AND ?
          WHERE e.is_active = 1 OR ar.id IS NOT NULL
-         ORDER BY e.is_active DESC, e.employee_code ASC`
-      )
-      .all(startDate, endDate);
+         ORDER BY e.is_active DESC, e.employee_code ASC`,
+        [startDate, endDate]
+      );
 
-    const records = db
-      .prepare(
-        'SELECT * FROM attendance_records WHERE attendance_date BETWEEN ? AND ?'
-      )
-      .all(startDate, endDate);
+      const records = await db.all(
+        'SELECT * FROM attendance_records WHERE attendance_date BETWEEN ? AND ?',
+        [startDate, endDate]
+      );
 
-    const recordByEmpDate = {};
-    for (const r of records) {
-      if (!recordByEmpDate[r.employee_id]) recordByEmpDate[r.employee_id] = {};
-      recordByEmpDate[r.employee_id][r.attendance_date] = r;
-    }
-
-    const calendarDays = dates.map((d) => ({
-      date: d,
-      day: Number(d.slice(8, 10)),
-      isSunday: isSundayIST(d),
-      holiday: holidayMap[d] || null,
-    }));
-
-    const rows = employees.map((emp) => {
-      const empRecords = recordByEmpDate[emp.id] || {};
-      const summary = {
-        present: 0,
-        absent: 0,
-        leave: 0,
-        half_day: 0,
-        weekly_off: 0,
-        holiday: 0,
-        total_worked_minutes: 0,
-      };
-      const cells = {};
-
-      for (const dInfo of calendarDays) {
-        const rec = empRecords[dInfo.date];
-        const status =
-          rec?.status ||
-          (dInfo.holiday ? 'Holiday' : dInfo.isSunday ? 'Weekly Off' : 'Unmarked');
-
-        cells[dInfo.date] = {
-          status,
-          isExplicit: Boolean(rec),
-          in_time: rec?.in_time || null,
-          out_time: rec?.out_time || null,
-          worked_minutes: rec?.worked_minutes ?? null,
-          remarks: rec?.remarks || '',
-        };
-
-        if (status === 'Present') summary.present++;
-        else if (status === 'Absent') summary.absent++;
-        else if (status === 'Leave') summary.leave++;
-        else if (status === 'Half Day') summary.half_day++;
-        else if (status === 'Weekly Off') summary.weekly_off++;
-        else if (status === 'Holiday') summary.holiday++;
-
-        if (rec?.worked_minutes && rec.worked_minutes > 0) {
-          summary.total_worked_minutes += rec.worked_minutes;
-        }
+      const recordByEmpDate = {};
+      for (const r of records) {
+        if (!recordByEmpDate[r.employee_id]) recordByEmpDate[r.employee_id] = {};
+        recordByEmpDate[r.employee_id][r.attendance_date] = r;
       }
 
-      return {
-        employee_id: emp.id,
-        employee_code: emp.employee_code,
-        full_name: emp.full_name,
-        department: emp.department,
-        designation: emp.designation,
-        is_active: emp.is_active === 1,
-        cells,
-        summary,
-      };
-    });
+      const calendarDays = dates.map((d) => ({
+        date: d,
+        day: Number(d.slice(8, 10)),
+        isSunday: isSundayIST(d),
+        holiday: holidayMap[d] || null,
+      }));
 
-    res.json({
-      year,
-      month,
-      days: calendarDays,
-      rows,
-    });
+      const rows = employees.map((emp) => {
+        const empRecords = recordByEmpDate[emp.id] || {};
+        const summary = {
+          present: 0,
+          absent: 0,
+          leave: 0,
+          half_day: 0,
+          weekly_off: 0,
+          holiday: 0,
+          total_worked_minutes: 0,
+        };
+        const cells = {};
+
+        for (const dInfo of calendarDays) {
+          const rec = empRecords[dInfo.date];
+          const status =
+            rec?.status ||
+            (dInfo.holiday
+              ? 'Holiday'
+              : dInfo.isSunday
+                ? 'Weekly Off'
+                : 'Unmarked');
+
+          cells[dInfo.date] = {
+            status,
+            isExplicit: Boolean(rec),
+            in_time: rec?.in_time || null,
+            out_time: rec?.out_time || null,
+            worked_minutes: rec?.worked_minutes ?? null,
+            remarks: rec?.remarks || '',
+          };
+
+          if (status === 'Present') summary.present++;
+          else if (status === 'Absent') summary.absent++;
+          else if (status === 'Leave') summary.leave++;
+          else if (status === 'Half Day') summary.half_day++;
+          else if (status === 'Weekly Off') summary.weekly_off++;
+          else if (status === 'Holiday') summary.holiday++;
+
+          if (rec?.worked_minutes && rec.worked_minutes > 0) {
+            summary.total_worked_minutes += rec.worked_minutes;
+          }
+        }
+
+        return {
+          employee_id: emp.id,
+          employee_code: emp.employee_code,
+          full_name: emp.full_name,
+          department: emp.department,
+          designation: emp.designation,
+          is_active: emp.is_active === 1,
+          cells,
+          summary,
+        };
+      });
+
+      res.json({
+        year,
+        month,
+        days: calendarDays,
+        rows,
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // =========================================================================
   // LEAVE MANAGEMENT
   // =========================================================================
 
-  function syncApprovedLeaveToAttendance(leave, actor) {
+  async function syncApprovedLeaveToAttendance(tx, leave, actor) {
     const dates = enumerateDates(leave.start_date, leave.end_date);
-    const holidays = db
-      .prepare('SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN ? AND ?')
-      .all(leave.start_date, leave.end_date);
+    const holidays = await tx.all(
+      'SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN ? AND ?',
+      [leave.start_date, leave.end_date]
+    );
     const holidaySet = new Set(holidays.map((h) => h.holiday_date));
 
     for (const d of dates) {
       if (isSundayIST(d) || holidaySet.has(d)) continue;
-      upsertAttendanceAndAudit({
+      await upsertAttendanceAndAudit(tx, {
         employeeId: leave.employee_id,
         attendanceDate: d,
         status: 'Leave',
@@ -1096,36 +1171,48 @@ export function createApp(options = {}) {
     }
   }
 
-  app.get('/api/leaves', requireAuth, (req, res) => {
-    const status = req.query.status ? String(req.query.status) : null;
-    const employeeId = req.query.employeeId ? Number(req.query.employeeId) : null;
+  app.get('/api/leaves', requireAuth, async (req, res, next) => {
+    try {
+      const status = req.query.status ? String(req.query.status) : null;
+      const employeeId = req.query.employeeId
+        ? Number(req.query.employeeId)
+        : null;
 
-    let sql = `
-      SELECT lr.*, e.employee_code, e.full_name as employee_name, e.department,
-             u.full_name as reviewer_name
-      FROM leave_requests lr
-      JOIN employees e ON e.id = lr.employee_id
-      LEFT JOIN users u ON u.id = lr.reviewed_by
-      WHERE 1=1
-    `;
-    const params = [];
-    if (status) {
-      sql += ' AND lr.status = ?';
-      params.push(status);
-    }
-    if (employeeId) {
-      sql += ' AND lr.employee_id = ?';
-      params.push(employeeId);
-    }
-    sql += ' ORDER BY lr.id DESC';
+      let sql = `
+        SELECT lr.*, e.employee_code, e.full_name as employee_name, e.department,
+               u.full_name as reviewer_name
+        FROM leave_requests lr
+        JOIN employees e ON e.id = lr.employee_id
+        LEFT JOIN users u ON u.id = lr.reviewed_by
+        WHERE 1=1
+      `;
+      const params = [];
+      if (status) {
+        sql += ' AND lr.status = ?';
+        params.push(status);
+      }
+      if (employeeId) {
+        sql += ' AND lr.employee_id = ?';
+        params.push(employeeId);
+      }
+      sql += ' ORDER BY lr.id DESC';
 
-    const leaves = db.prepare(sql).all(...params);
-    res.json({ leaves });
+      const leaves = await db.all(sql, params);
+      res.json({ leaves });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.post('/api/leaves', requireAuth, requireAdmin, (req, res) => {
-    const { employee_id, leave_type, start_date, end_date, reason, initial_status } =
-      req.body || {};
+  app.post('/api/leaves', requireAuth, requireAdmin, async (req, res) => {
+    const {
+      employee_id,
+      leave_type,
+      start_date,
+      end_date,
+      reason,
+      initial_status,
+    } = req.body || {};
 
     const empId = Number(employee_id);
     if (
@@ -1153,24 +1240,29 @@ export function createApp(options = {}) {
         .json({ error: 'Single leave request cannot exceed 60 calendar days' });
     }
 
-    const holidays = db
-      .prepare('SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN ? AND ?')
-      .all(start_date, end_date);
-    const holidaySet = new Set(holidays.map((h) => h.holiday_date));
-    const workingDays = dates.filter((d) => !isSundayIST(d) && !holidaySet.has(d));
-
-    if (workingDays.length === 0) {
-      return res.status(400).json({
-        error:
-          'Selected range contains only Sundays or Holidays; no working days to mark as Leave',
-      });
-    }
-
-    const targetStatus = initial_status === 'Approved' ? 'Approved' : 'Pending';
-
     try {
-      const created = runInTransaction(db, () => {
-        const emp = db.prepare('SELECT id FROM employees WHERE id = ?').get(empId);
+      const holidays = await db.all(
+        'SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN ? AND ?',
+        [start_date, end_date]
+      );
+      const holidaySet = new Set(holidays.map((h) => h.holiday_date));
+      const workingDays = dates.filter(
+        (d) => !isSundayIST(d) && !holidaySet.has(d)
+      );
+
+      if (workingDays.length === 0) {
+        return res.status(400).json({
+          error:
+            'Selected range contains only Sundays or Holidays; no working days to mark as Leave',
+        });
+      }
+
+      const targetStatus = initial_status === 'Approved' ? 'Approved' : 'Pending';
+
+      const created = await db.transaction(async (tx) => {
+        const emp = await tx.get('SELECT id FROM employees WHERE id = ?', [
+          empId,
+        ]);
         if (!emp) {
           const err = new Error('Employee not found');
           err.status = 404;
@@ -1178,13 +1270,12 @@ export function createApp(options = {}) {
         }
 
         const now = getNowIST();
-        const info = db
-          .prepare(
-            `INSERT INTO leave_requests
-             (employee_id, leave_type, start_date, end_date, total_days, reason, status, reviewed_by, reviewed_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .run(
+        const leaveRow = await tx.get(
+          `INSERT INTO leave_requests
+           (employee_id, leave_type, start_date, end_date, total_days, reason, status, reviewed_by, reviewed_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           RETURNING *`,
+          [
             empId,
             leave_type,
             start_date,
@@ -1195,25 +1286,21 @@ export function createApp(options = {}) {
             targetStatus === 'Approved' ? req.user.id : null,
             targetStatus === 'Approved' ? now : null,
             now,
-            now
-          );
-
-        const leaveRow = db
-          .prepare('SELECT * FROM leave_requests WHERE id = ?')
-          .get(info.lastInsertRowid);
+            now,
+          ]
+        );
 
         if (targetStatus === 'Approved') {
-          syncApprovedLeaveToAttendance(leaveRow, req.user);
+          await syncApprovedLeaveToAttendance(tx, leaveRow, req.user);
         }
 
-        return db
-          .prepare(
-            `SELECT lr.*, e.employee_code, e.full_name as employee_name, e.department
-             FROM leave_requests lr
-             JOIN employees e ON e.id = lr.employee_id
-             WHERE lr.id = ?`
-          )
-          .get(leaveRow.id);
+        return tx.get(
+          `SELECT lr.*, e.employee_code, e.full_name as employee_name, e.department
+           FROM leave_requests lr
+           JOIN employees e ON e.id = lr.employee_id
+           WHERE lr.id = ?`,
+          [leaveRow.id]
+        );
       });
 
       res.status(201).json({ leave: created });
@@ -1225,66 +1312,71 @@ export function createApp(options = {}) {
     }
   });
 
-  app.patch('/api/leaves/:id/status', requireAuth, requireAdmin, (req, res) => {
-    const id = Number(req.params.id);
-    const { status } = req.body || {};
-    if (!['Approved', 'Rejected', 'Cancelled'].includes(status)) {
-      return res.status(400).json({ error: 'Invalid leave status transition' });
-    }
+  app.patch(
+    '/api/leaves/:id/status',
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const id = Number(req.params.id);
+      const { status } = req.body || {};
+      if (!['Approved', 'Rejected', 'Cancelled'].includes(status)) {
+        return res
+          .status(400)
+          .json({ error: 'Invalid leave status transition' });
+      }
 
-    try {
-      const updated = runInTransaction(db, () => {
-        const existing = db
-          .prepare('SELECT * FROM leave_requests WHERE id = ?')
-          .get(id);
-        if (!existing) {
-          const err = new Error('Leave request not found');
-          err.status = 404;
-          throw err;
-        }
-        if (existing.status === status) {
-          return existing;
-        }
+      try {
+        const updated = await db.transaction(async (tx) => {
+          const existing = await tx.get(
+            'SELECT * FROM leave_requests WHERE id = ?',
+            [id]
+          );
+          if (!existing) {
+            const err = new Error('Leave request not found');
+            err.status = 404;
+            throw err;
+          }
+          if (existing.status === status) {
+            return existing;
+          }
 
-        const now = getNowIST();
-        db.prepare(
-          `UPDATE leave_requests
-           SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
-           WHERE id = ?`
-        ).run(status, req.user.id, now, now, id);
+          const now = getNowIST();
+          const nextRow = await tx.get(
+            `UPDATE leave_requests
+             SET status = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+             WHERE id = ?
+             RETURNING *`,
+            [status, req.user.id, now, now, id]
+          );
 
-        const nextRow = db
-          .prepare('SELECT * FROM leave_requests WHERE id = ?')
-          .get(id);
+          if (status === 'Approved') {
+            await syncApprovedLeaveToAttendance(tx, nextRow, req.user);
+          }
 
-        if (status === 'Approved') {
-          syncApprovedLeaveToAttendance(nextRow, req.user);
-        }
-
-        return db
-          .prepare(
+          return tx.get(
             `SELECT lr.*, e.employee_code, e.full_name as employee_name, e.department
              FROM leave_requests lr
              JOIN employees e ON e.id = lr.employee_id
-             WHERE lr.id = ?`
-          )
-          .get(id);
-      });
+             WHERE lr.id = ?`,
+            [id]
+          );
+        });
 
-      res.json({ leave: updated });
-    } catch (err) {
-      if (err.status) {
-        return res.status(err.status).json({ error: err.message });
+        res.json({ leave: updated });
+      } catch (err) {
+        if (err.status) {
+          return res.status(err.status).json({ error: err.message });
+        }
+        return res.status(500).json({ error: 'Failed to update leave request' });
       }
-      return res.status(500).json({ error: 'Failed to update leave request' });
     }
-  });
+  );
 
   // =========================================================================
   // ATTENDANCE REPORTS & EXPORTS (PDF & EXCEL — Zero Salary Calculation)
   // =========================================================================
 
-  function buildReportDataset(query) {
+  async function buildReportDataset(query) {
     const today = getTodayIST();
     const firstOfMonth = `${today.slice(0, 7)}-01`;
     const startDate =
@@ -1304,9 +1396,9 @@ export function createApp(options = {}) {
       throw err;
     }
 
-    const settings = db
-      .prepare('SELECT company_name FROM company_settings WHERE id = 1')
-      .get();
+    const settings = await db.get(
+      'SELECT company_name FROM company_settings WHERE id = 1'
+    );
     const companyName = settings?.company_name || 'VAIKUNTHAN PVT LTD';
 
     let empSql = `
@@ -1326,7 +1418,7 @@ export function createApp(options = {}) {
       empParams.push(department);
     }
     empSql += ' ORDER BY e.employee_code ASC';
-    const employees = db.prepare(empSql).all(...empParams);
+    const employees = await db.all(empSql, empParams);
 
     let detSql = `
       SELECT ar.*, e.employee_code, e.full_name, e.department, e.designation
@@ -1348,9 +1440,8 @@ export function createApp(options = {}) {
       detParams.push(statusFilter);
     }
     detSql += ' ORDER BY ar.attendance_date DESC, e.employee_code ASC';
-    const detailRows = db.prepare(detSql).all(...detParams);
+    const detailRows = await db.all(detSql, detParams);
 
-    // Build per-employee summary
     const summaryMap = new Map();
     for (const e of employees) {
       summaryMap.set(e.id, {
@@ -1399,7 +1490,7 @@ export function createApp(options = {}) {
       auditParams.push(department);
     }
     auditSql += ' ORDER BY a.id DESC LIMIT 300';
-    const auditRows = db.prepare(auditSql).all(...auditParams);
+    const auditRows = await db.all(auditSql, auditParams);
 
     const filterParts = [];
     if (employeeId && employees[0]) {
@@ -1421,9 +1512,9 @@ export function createApp(options = {}) {
     };
   }
 
-  app.get('/api/reports/preview', requireAuth, (req, res) => {
+  app.get('/api/reports/preview', requireAuth, async (req, res) => {
     try {
-      const data = buildReportDataset(req.query);
+      const data = await buildReportDataset(req.query);
       res.json(data);
     } catch (err) {
       if (err.status === 400) {
@@ -1435,7 +1526,7 @@ export function createApp(options = {}) {
 
   app.get('/api/reports/export/pdf', requireAuth, async (req, res) => {
     try {
-      const data = buildReportDataset(req.query);
+      const data = await buildReportDataset(req.query);
       const buffer = await generateAttendancePDF(data);
       const filename = `VAIKUNTHAN_Attendance_${data.startDate}_to_${data.endDate}.pdf`;
       res.setHeader('Content-Type', 'application/pdf');
@@ -1451,7 +1542,7 @@ export function createApp(options = {}) {
 
   app.get('/api/reports/export/excel', requireAuth, async (req, res) => {
     try {
-      const data = buildReportDataset(req.query);
+      const data = await buildReportDataset(req.query);
       const buffer = await generateAttendanceExcel(data);
       const filename = `VAIKUNTHAN_Attendance_${data.startDate}_to_${data.endDate}.xlsx`;
       res.setHeader(
@@ -1472,183 +1563,194 @@ export function createApp(options = {}) {
   // COMPANY SETTINGS & HOLIDAYS
   // =========================================================================
 
-  app.get('/api/settings', requireAuth, (_req, res) => {
-    const settings = db
-      .prepare('SELECT * FROM company_settings WHERE id = 1')
-      .get();
-    const admin = db
-      .prepare(
-        "SELECT id, username, full_name, email, created_at FROM users WHERE role = 'ADMIN'"
-      )
-      .get();
-    const hrViewer = db
-      .prepare(
-        "SELECT id, username, full_name, email, is_enabled, updated_at FROM users WHERE role = 'HR_VIEWER'"
-      )
-      .get();
-    const holidays = db
-      .prepare('SELECT * FROM holidays ORDER BY holiday_date ASC')
-      .all();
-
-    res.json({
-      settings,
-      admin,
-      hrViewer: hrViewer || null,
-      holidays,
-    });
-  });
-
-  app.put('/api/settings', requireAuth, requireAdmin, (req, res) => {
-    const { flexible_hours_note } = req.body || {};
-    const now = getNowIST();
-    db.prepare(
-      `UPDATE company_settings
-       SET flexible_hours_note = ?, updated_at = ?
-       WHERE id = 1`
-    ).run(
-      flexible_hours_note
-        ? String(flexible_hours_note).trim()
-        : 'Flexible working hours — manual IN/OUT attendance entry',
-      now
-    );
-
-    const settings = db
-      .prepare('SELECT * FROM company_settings WHERE id = 1')
-      .get();
-    res.json({ settings });
-  });
-
-  app.put('/api/settings/hr-viewer', requireAuth, requireAdmin, (req, res) => {
-    const { enabled, username, full_name, password } = req.body || {};
-    const isEnabled = enabled ? 1 : 0;
-
+  app.get('/api/settings', requireAuth, async (_req, res, next) => {
     try {
-      const result = runInTransaction(db, () => {
-        const now = getNowIST();
-        const existingHr = db
-          .prepare("SELECT * FROM users WHERE role = 'HR_VIEWER'")
-          .get();
+      const settings = await db.get(
+        'SELECT * FROM company_settings WHERE id = 1'
+      );
+      const admin = await db.get(
+        "SELECT id, username, full_name, email, created_at FROM users WHERE role = 'ADMIN'"
+      );
+      const hrViewer = await db.get(
+        "SELECT id, username, full_name, email, is_enabled, updated_at FROM users WHERE role = 'HR_VIEWER'"
+      );
+      const holidays = await db.all(
+        'SELECT * FROM holidays ORDER BY holiday_date ASC'
+      );
 
-        if (isEnabled === 1 && !existingHr) {
-          if (!username || !full_name || !password) {
-            const err = new Error(
-              'Username, full name, and password (min 8 chars) are required to enable HR/Staff view-only access'
-            );
-            err.status = 400;
-            throw err;
-          }
-          if (String(password).length < 8) {
-            const err = new Error('HR/Staff password must be at least 8 characters');
-            err.status = 400;
-            throw err;
-          }
-          db.prepare(
-            `INSERT INTO users (username, full_name, email, role, password_hash, is_enabled, token_version, created_at, updated_at)
-             VALUES (?, ?, NULL, 'HR_VIEWER', ?, 1, 1, ?, ?)`
-          ).run(
-            String(username).trim(),
-            String(full_name).trim(),
-            hashPassword(String(password)),
-            now,
-            now
-          );
-        } else if (existingHr) {
-          if (password && String(password).length < 8) {
-            const err = new Error('HR/Staff password must be at least 8 characters');
-            err.status = 400;
-            throw err;
-          }
-          const nextUsername = username
-            ? String(username).trim()
-            : existingHr.username;
-          const nextName = full_name
-            ? String(full_name).trim()
-            : existingHr.full_name;
-          const nextHash = password
-            ? hashPassword(String(password))
-            : existingHr.password_hash;
-          // Bump token_version whenever disabled or password changed
-          const bumpVersion = isEnabled === 0 || Boolean(password) ? 1 : 0;
-          db.prepare(
-            `UPDATE users
-             SET username = ?, full_name = ?, password_hash = ?, is_enabled = ?,
-                 token_version = token_version + ?, updated_at = ?
-             WHERE id = ?`
-          ).run(
-            nextUsername,
-            nextName,
-            nextHash,
-            isEnabled,
-            bumpVersion,
-            now,
-            existingHr.id
-          );
-        }
-
-        db.prepare(
-          'UPDATE company_settings SET hr_viewer_enabled = ?, updated_at = ? WHERE id = 1'
-        ).run(isEnabled, now);
-
-        return {
-          settings: db
-            .prepare('SELECT * FROM company_settings WHERE id = 1')
-            .get(),
-          hrViewer: db
-            .prepare(
-              "SELECT id, username, full_name, is_enabled, updated_at FROM users WHERE role = 'HR_VIEWER'"
-            )
-            .get(),
-        };
+      res.json({
+        settings,
+        admin,
+        hrViewer: hrViewer || null,
+        holidays,
       });
-
-      res.json(result);
     } catch (err) {
-      if (err.status === 400) {
-        return res.status(400).json({ error: err.message });
-      }
-      if (String(err.message).includes('UNIQUE')) {
-        return res
-          .status(409)
-          .json({ error: 'Username is already in use by the Admin account' });
-      }
-      return res
-        .status(500)
-        .json({ error: 'Failed to update HR/Staff view-only access' });
+      next(err);
     }
   });
 
-  app.get('/api/holidays', requireAuth, (_req, res) => {
-    const holidays = db
-      .prepare('SELECT * FROM holidays ORDER BY holiday_date ASC')
-      .all();
-    res.json({ holidays });
+  app.put('/api/settings', requireAuth, requireAdmin, async (req, res, next) => {
+    try {
+      const { flexible_hours_note } = req.body || {};
+      const now = getNowIST();
+      const settings = await db.get(
+        `UPDATE company_settings
+         SET flexible_hours_note = ?, updated_at = ?
+         WHERE id = 1
+         RETURNING *`,
+        [
+          flexible_hours_note
+            ? String(flexible_hours_note).trim()
+            : 'Flexible working hours — manual IN/OUT attendance entry',
+          now,
+        ]
+      );
+      res.json({ settings });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.post('/api/holidays', requireAuth, requireAdmin, (req, res) => {
+  app.put(
+    '/api/settings/hr-viewer',
+    requireAuth,
+    requireAdmin,
+    async (req, res) => {
+      const { enabled, username, full_name, password } = req.body || {};
+      const isEnabled = enabled ? 1 : 0;
+
+      try {
+        const result = await db.transaction(async (tx) => {
+          const now = getNowIST();
+          const existingHr = await tx.get(
+            "SELECT * FROM users WHERE role = 'HR_VIEWER'"
+          );
+
+          if (isEnabled === 1 && !existingHr) {
+            if (!username || !full_name || !password) {
+              const err = new Error(
+                'Username, full name, and password (min 8 chars) are required to enable HR/Staff view-only access'
+              );
+              err.status = 400;
+              throw err;
+            }
+            if (String(password).length < 8) {
+              const err = new Error(
+                'HR/Staff password must be at least 8 characters'
+              );
+              err.status = 400;
+              throw err;
+            }
+            await tx.run(
+              `INSERT INTO users (username, full_name, email, role, password_hash, is_enabled, token_version, created_at, updated_at)
+               VALUES (?, ?, NULL, 'HR_VIEWER', ?, 1, 1, ?, ?)`,
+              [
+                String(username).trim(),
+                String(full_name).trim(),
+                hashPassword(String(password)),
+                now,
+                now,
+              ]
+            );
+          } else if (existingHr) {
+            if (password && String(password).length < 8) {
+              const err = new Error(
+                'HR/Staff password must be at least 8 characters'
+              );
+              err.status = 400;
+              throw err;
+            }
+            const nextUsername = username
+              ? String(username).trim()
+              : existingHr.username;
+            const nextName = full_name
+              ? String(full_name).trim()
+              : existingHr.full_name;
+            const nextHash = password
+              ? hashPassword(String(password))
+              : existingHr.password_hash;
+            const bumpVersion = isEnabled === 0 || Boolean(password) ? 1 : 0;
+            await tx.run(
+              `UPDATE users
+               SET username = ?, full_name = ?, password_hash = ?, is_enabled = ?,
+                   token_version = token_version + ?, updated_at = ?
+               WHERE id = ?`,
+              [
+                nextUsername,
+                nextName,
+                nextHash,
+                isEnabled,
+                bumpVersion,
+                now,
+                existingHr.id,
+              ]
+            );
+          }
+
+          await tx.run(
+            'UPDATE company_settings SET hr_viewer_enabled = ?, updated_at = ? WHERE id = 1',
+            [isEnabled, now]
+          );
+
+          return {
+            settings: await tx.get(
+              'SELECT * FROM company_settings WHERE id = 1'
+            ),
+            hrViewer: await tx.get(
+              "SELECT id, username, full_name, is_enabled, updated_at FROM users WHERE role = 'HR_VIEWER'"
+            ),
+          };
+        });
+
+        res.json(result);
+      } catch (err) {
+        if (err.status === 400) {
+          return res.status(400).json({ error: err.message });
+        }
+        if (isUniqueError(err)) {
+          return res
+            .status(409)
+            .json({ error: 'Username is already in use by the Admin account' });
+        }
+        return res
+          .status(500)
+          .json({ error: 'Failed to update HR/Staff view-only access' });
+      }
+    }
+  );
+
+  app.get('/api/holidays', requireAuth, async (_req, res, next) => {
+    try {
+      const holidays = await db.all(
+        'SELECT * FROM holidays ORDER BY holiday_date ASC'
+      );
+      res.json({ holidays });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/holidays', requireAuth, requireAdmin, async (req, res) => {
     const { holiday_date, title, description } = req.body || {};
     if (!isValidDateStr(holiday_date) || !title) {
-      return res
-        .status(400)
-        .json({ error: 'Valid holiday_date (YYYY-MM-DD) and title are required' });
+      return res.status(400).json({
+        error: 'Valid holiday_date (YYYY-MM-DD) and title are required',
+      });
     }
     try {
       const now = getNowIST();
-      const info = db
-        .prepare(
-          'INSERT INTO holidays (holiday_date, title, description, created_at) VALUES (?, ?, ?, ?)'
-        )
-        .run(
+      const holiday = await db.get(
+        'INSERT INTO holidays (holiday_date, title, description, created_at) VALUES (?, ?, ?, ?) RETURNING *',
+        [
           holiday_date,
           String(title).trim(),
           description ? String(description).trim() : '',
-          now
-        );
-      const holiday = db
-        .prepare('SELECT * FROM holidays WHERE id = ?')
-        .get(info.lastInsertRowid);
+          now,
+        ]
+      );
       res.status(201).json({ holiday });
     } catch (err) {
-      if (String(err.message).includes('UNIQUE')) {
+      if (isUniqueError(err)) {
         return res
           .status(409)
           .json({ error: 'A holiday is already configured on this date' });
@@ -1657,22 +1759,30 @@ export function createApp(options = {}) {
     }
   });
 
-  app.delete('/api/holidays/:id', requireAuth, requireAdmin, (req, res) => {
+  app.delete('/api/holidays/:id', requireAuth, requireAdmin, async (req, res) => {
     const id = Number(req.params.id);
-    const info = db.prepare('DELETE FROM holidays WHERE id = ?').run(id);
+    const info = await db.run('DELETE FROM holidays WHERE id = ?', [id]);
     if (info.changes === 0) {
       return res.status(404).json({ error: 'Holiday not found' });
     }
     res.json({ ok: true });
   });
 
-  // Serve built frontend in production
-  const distDir = path.join(process.cwd(), 'dist');
-  if (fs.existsSync(distDir)) {
-    app.use(express.static(distDir));
-    app.get(/^(?!\/api).*/, (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+  // Error handler
+  app.use((err, _req, res, _next) => {
+    console.error('Unhandled API error:', err);
+    res.status(500).json({ error: 'Internal server error' });
+  });
+
+  // Serve built frontend in standalone Node production (outside Vercel static CDN)
+  if (process.env.VERCEL !== '1') {
+    const distDir = path.join(process.cwd(), 'dist');
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.get(/^(?!\/api).*/, (_req, res) => {
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
   }
 
   return { app, db };

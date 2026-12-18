@@ -11,10 +11,12 @@
     "test": "node --test tests/api.test.js"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "exceljs": "^4.4.0",
     "express": "^5.1.0",
     "lucide-react": "^0.511.0",
     "pdfkit": "^0.17.1",
+    "pg": "^8.23.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
